@@ -24,13 +24,14 @@ and solves it by GMRES preconditioned with
 ## References
 
 - [XZ1999] J. Xu and L. Zikatanov, A monotone finite element scheme for
-  convection-diffusion equations, Math. Comp. 68 (1999) 1429-1446.
+  convection-diffusion equations, Math. Comp. 68 (1999) 1429-1446,
+  doi:10.1090/S0025-5718-99-01148-5.
 - [KXZ2003] H. Kim, J. Xu and L. Zikatanov, A multigrid method based on graph
   matching for convection-diffusion equations, Numer. Linear Algebra Appl.
-  10 (2003) 181-195.
+  10 (2003) 181-195, doi:10.1002/nla.317.
 - [KXZ2004] H. Kim, J. Xu and L. Zikatanov, Uniformly convergent multigrid
   methods for convection-diffusion problems without any constraint on coarse
-  grids, Adv. Comput. Math. 20 (2004) 385-399.
+  grids, Adv. Comput. Math. 20 (2004) 385-399, doi:10.1023/A:1027378015262.
 
 ## Build and run
 
