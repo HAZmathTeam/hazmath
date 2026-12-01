@@ -5,13 +5,6 @@ title: HAZmath
 ## HAZmath: A Simple Finite Element, Graph, and Solver Library
 ---
 
-### Examples on the web
-
-- [**Convection-diffusion problems**](convection_diffusion/): monotone EAFE discretization and the multigrid method based on graph matching, with convergence histories, coarsening, and ordering.
-- [**Adaptive finite elements**](adaptive/): a posteriori error estimates and adaptive refinement.
-
----
-
 **Authors:** [Xiaozhe \***H**\*u (Tufts)](https://xiaozhehu.math.tufts.edu/), [James \***A**\*dler (Tufts)](https://jadler.math.tufts.edu/), [Ludmil \***Z**\*ikatanov (Penn State)](https://ludmil02.github.io/)
 
 **Contributors:**
@@ -21,6 +14,13 @@ title: HAZmath
 - ***Rational Approximation of Functions***: Clemens Hofreither (RICAM, Austrian Academy of Sciences)
 - ***Grid refinement and adaptive FE***: Yuwen Li (Penn State)
 - ***Geometric MultiGrid:*** Johannes Kraus (Universitat Duisburg-Essen, Germany), Peter Ohm (Sandia), Yunrong Zhu (Idaho State).
+
+---
+
+### Examples on the web
+
+- [**Convection-diffusion problems**](convection_diffusion/): monotone EAFE discretization and the multigrid method based on graph matching, with convergence histories, coarsening, and ordering.
+- [**Adaptive finite elements**](adaptive/): a posteriori error estimates and adaptive refinement.
 
 ---
 
