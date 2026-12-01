@@ -5,6 +5,13 @@ title: HAZmath
 ## HAZmath: A Simple Finite Element, Graph, and Solver Library
 ---
 
+### Examples on the web
+
+- [**Convection-diffusion problems**](convection_diffusion/): monotone EAFE discretization and the multigrid method based on graph matching, with convergence histories, coarsening, and ordering.
+- [**Adaptive finite elements**](adaptive/): a posteriori error estimates and adaptive refinement.
+
+---
+
 **Authors:** [Xiaozhe \***H**\*u (Tufts)](https://xiaozhehu.math.tufts.edu/), [James \***A**\*dler (Tufts)](https://jadler.math.tufts.edu/), [Ludmil \***Z**\*ikatanov (Penn State)](https://ludmil02.github.io/)
 
 **Contributors:**
@@ -27,7 +34,7 @@ Our aim is to provide a basic tool, which can be used to tackle specific problem
 
 1. **Basic FE:**  Low order (up to order 2) continuous FE and mixed FE discretizations for Darcy's flow and scalar elliptic equations; Stable discretizations for Stokes and linear elasticity; Discretization for full Maxwell's equations using Nedelec and Raviart-Thomas elements.
 
-2. **Solvers:** Unsmoothed Aggregation Algebraic Multigrid Methods (UA-AMG); Preconditioned Krylov subspace methods.
+2. **Solvers:** Unsmoothed Aggregation Algebraic Multigrid Methods (UA-AMG); Preconditioned Krylov subspace methods; the multigrid method based on graph matching for convection-diffusion equations of H. Kim, J. Xu and L. Zikatanov ([doi:10.1002/nla.317](https://doi.org/10.1002/nla.317), [doi:10.1023/A:1027378015262](https://doi.org/10.1023/A:1027378015262)), used with the monotone edge-averaged finite element (EAFE) discretization of J. Xu and L. Zikatanov ([doi:10.1090/S0025-5718-99-01148-5](https://doi.org/10.1090/S0025-5718-99-01148-5)) in `examples/eafe_conv_diff`; an algebraic multilevel multigraph preconditioner written from the [preprint](https://ccom.ucsd.edu/~reb/reports/a88.pdf.gz) of R. E. Bank and R. K. Smith.
 
 3. **HAZNICS:** Collaboration with Simula; Interface with Python and use of HAZMATH solvers in applications modeled by [FEniCS](https://fenicsproject.org/) finite element libraries.
 

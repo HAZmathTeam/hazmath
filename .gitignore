@@ -59,8 +59,11 @@ python/build/
 # output of issues/run.sh
 build-issues/
 # local notes (LaTeX); docs/ holds only the web page (index.md, _config.yml)
+# and the demo pages docs/convection_diffusion/, docs/adaptive/
 notes/
 docs/*/
+!docs/convection_diffusion/
+!docs/adaptive/
 # summaries and notes
 SUMMARY_*.md
 PLAN.md
