@@ -124,7 +124,7 @@ right-hand sides. The Nedelec and Raviart-Thomas matrices are computed exactly.
 | `ae_max_dofs{N}` | stop after the first mesh with more than `N` dofs |
 | `ae_eps{e}`, `ae_kappa{k}` | `FE_type` 20, 30: the coefficients |
 | `ae_dump_meshes{0/1}` | 1: write `output/mesh_stage_XXX.vtu` at every stage |
-| `ae_dgs_coloring{0/1}` | 1: geometry-aware vertex coloring of the initial mesh for the DGS bisection (`src/amr/dgs_geometric_coloring.tex`) |
+| `ae_dgs_coloring{0/1}` | 1: geometry-aware vertex coloring of the initial mesh for the DGS bisection |
 
 ## Output
 
@@ -137,8 +137,6 @@ right-hand sides. The Nedelec and Raviart-Thomas matrices are computed exactly.
   per stage with the number of dofs and elements, the solver iterations
   (0 = direct), the energy error, `eta`, `eta/err`, `(f,u_h)` and the number
   of marked elements.
-
-The derivation of the P1 estimators is in `doc/basic_elliptic_adaptive.tex`.
 
 ## Animated GIF of the refinement (optional)
 

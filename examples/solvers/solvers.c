@@ -19,6 +19,13 @@
 #ifndef READ_TO_EOF
 #define READ_TO_EOF 0
 #endif
+#ifdef MGRAPH
+/* Bank's original MULTIGRAPH 2.1 (not part of HAZmath), through
+   examples/multigraph/multigraph_solve.c; build with
+   make WITH_MGRAPH=yes MGRAPH_SRCDIR=/path/to/multigraph/src */
+void mgraph_wrap(INT doilu, INT nrow, INT *ia, INT *ja, REAL *a, REAL *rhs,
+                 REAL *sol, INT *jareb, REAL *areb, INT *ka);
+#endif
 /****** MAIN DRIVER **************************************************/
 int main(int argc, char* argv[]) {
   printf("\n===========================================================================\n");
@@ -116,11 +123,38 @@ int main(int argc, char* argv[]) {
     else if (linear_itparam.linear_precond_type == PREC_AMG) {
       solver_flag = linear_solver_dcsr_krylov_amg(A, b, x, &linear_itparam, &amgparam);
     }
+    // Multigraph preconditioner (Bank-Smith 2002)
+    else if (linear_itparam.linear_precond_type == PREC_MULTIGRAPH) {
+      solver_flag = linear_solver_dcsr_krylov_multigraph(A, b, x, &linear_itparam);
+    }
+    // Graph matching multigrid preconditioner (Kim-Xu-Zikatanov 2003)
+    else if (linear_itparam.linear_precond_type == PREC_KXZ) {
+      solver_flag = linear_solver_dcsr_krylov_kxz(A, b, x, &linear_itparam);
+    }
     // No preconditoner
     else {
       solver_flag = linear_solver_dcsr_krylov(A, b, x, &linear_itparam);
     }
   }
+
+#ifdef MGRAPH
+  /* the same system, from zero, with Bank's original MULTIGRAPH 2.1
+     (mginit + mg, parameters in examples/multigraph/multigraph_solve.h) */
+  {
+    printf("\n===========================================================================\n");
+    printf("Original MULTIGRAPH 2.1 (R. E. Bank)\n");
+    printf("===========================================================================\n");
+    dvector rhs = dvec_create(b->row), sol = dvec_create(A->row);
+    dvec_cp(b, &rhs);            /* mg_ overwrites the right hand side */
+    dvec_set(sol.row, &sol, 0.0);
+    mgraph_wrap(1, A->row, A->IA, A->JA, A->val, rhs.val, sol.val, NULL, NULL, NULL);
+    dvector r = dvec_create(A->row);
+    dvec_cp(b, &r);
+    dcsr_aAxpy(-1.0, A, sol.val, r.val);
+    printf("MULTIGRAPH: |b-Ax|_2/|b|_2 = %.4e\n", dvec_norm2(&r) / dvec_norm2(b));
+    dvec_free(&rhs); dvec_free(&sol); dvec_free(&r);
+  }
+#endif
 
   // Clean up memory
   free(A);

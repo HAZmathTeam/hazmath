@@ -58,3 +58,35 @@ __pycache__/
 python/build/
 # output of issues/run.sh
 build-issues/
+# local notes (LaTeX); docs/ holds only the web page (index.md, _config.yml)
+notes/
+docs/*/
+# summaries and notes
+SUMMARY_*.md
+PLAN.md
+LC_LEAKS.md
+# PDFs
+*.pdf
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.out
+*.toc
+*.log
+# dumps and results (regenerable)
+session_*_results/
+examples/amg_classical/dump*/
+examples/amg_classical/coarsest_matrix.txt
+examples/*/output/*.vtu
+examples/basic_elliptic_adaptive/doc/
+*.so
+# scaffolding
+examples/amg_classical/test_*.py
+examples/amr_grids/view_dgs_geometric.py
+examples/haznics/venv.txt
+examples/amg_classical/ua_amg.c
+examples/amg_classical/vg_aw.c
+examples/amg_classical/vg_small.c
+examples/basic_elliptic/input_*.dat
+examples/fixfix/

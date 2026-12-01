@@ -235,6 +235,9 @@ static void Schwarz_get_block_matrix(Schwarz_data *Schwarz)
   }
   return;
 }
+static INT Schwarz_setup_blocks(Schwarz_data *Schwarz, Schwarz_param *param,
+				INT nblk, INT *iblock, INT *jblock, INT *mask,
+				INT max_blk_size);
 /***********************************************************************************************/
 /**
  * \fn INT Schwarz_setup (Schwarz_data *Schwarz, Schwarz_param *param, ivector *seeds_in)
@@ -317,10 +320,49 @@ INT Schwarz_setup(Schwarz_data *Schwarz,
     jb+=nsizei;
   }
   free(iwork);iwork=NULL;
+  nblk = seeds->row;
+  // clean
+  if(!seeds_in){
+    ivec_free(seeds);
+    if (seeds) free(seeds);
+    seeds=NULL;
+  }
+  return Schwarz_setup_blocks(Schwarz, param, nblk, iblock, jblock, mask, max_blk_size);
+}
+/***********************************************************************************************/
+/**
+ * \fn static INT Schwarz_setup_blocks(Schwarz_data *Schwarz, Schwarz_param *param,
+ *                                     INT nblk, INT *iblock, INT *jblock, INT *mask,
+ *                                     INT max_blk_size)
+ *
+ * \brief Second part of the Schwarz setup, shared by Schwarz_setup() and
+ *        Schwarz_setup_with_blocks(): every point not in a block becomes a
+ *        block of its own, then the block matrices are formed and factored.
+ *
+ * \param iblock, jblock  blocks in CSR form (allocated with malloc; owned by
+ *                        Schwarz on return)
+ * \param mask            work array of size n with all entries -1 (owned by
+ *                        Schwarz on return)
+ * \param max_blk_size    only used in the final message
+ *
+ * \return           SUCCESS if succeed
+ */
+static INT Schwarz_setup_blocks(Schwarz_data *Schwarz,
+				Schwarz_param *param,
+				INT nblk,
+				INT *iblock,
+				INT *jblock,
+				INT *mask,
+				INT max_blk_size)
+{
+  INT n = Schwarz->A.row;
+  INT block_solver = param->Schwarz_blksolver;
+  INT i, nsizeall;
+  void **numeric=NULL;
+  INT flag = SUCCESS;
   /*
     if there are points not in the jblock, or, equivalently they are not included in any block, then we make each of these to be a block.    
   */
-  nblk = seeds->row;
   /*  here we check if there are points that are not covered by any Schwarz block */
   INT j,ibl0,ibl1,nblk_new=nblk;
   //
@@ -381,7 +423,7 @@ INT Schwarz_setup(Schwarz_data *Schwarz,
 	dcsr_cp(&blk_tran, &blk[i]);
 	//	dcsr_free(&blk_tran);
 	//printf("size of block %d: nrow=%d, nnz=%d\n",i, blk[i].row, blk[i].nnz);
-	numeric[i] = hazmath_factorize(&blk[i], 0);
+	numeric[i] = hazmath_factorize(&blk[i], 0, 0);
       }
       dcsr_free(&blk_tran);
       break;
@@ -400,14 +442,45 @@ INT Schwarz_setup(Schwarz_data *Schwarz,
   Schwarz->numeric = numeric;      
   //Schwarz->Schwarz_type = param->Schwarz_type;// this was set earlier.
   Schwarz->blk_solver = block_solver;
-  // clean
-  if(!seeds_in){
-    ivec_free(seeds);
-    if (seeds) free(seeds);
-    seeds=NULL;
-  }
   fprintf(stdout,"\nSchwarz method setup is done! Find %lld blocks. Maxmium block size = %lld\n",  (long long )nblk,  (long long )max_blk_size);    
   return flag;
+}
+/***********************************************************************************************/
+/**
+ * \fn INT Schwarz_setup_with_blocks(Schwarz_data *Schwarz, Schwarz_param *param,
+ *                                   const INT nblk, const INT *iblk, const INT *jblk)
+ *
+ * \brief Setup phase for the Schwarz methods with given blocks: block k
+ *        consists of the points jblk[iblk[k]],...,jblk[iblk[k+1]-1].
+ *        Points that are in no block become blocks of their own. The
+ *        arrays iblk, jblk are copied.
+ *
+ * \note  For the AMG Schwarz smoother with AMG_Schwarz_blocks=1 the blocks
+ *        are the rows of R=P^T, i.e. the nonzeros in the columns of P.
+ *
+ * \return           SUCCESS if succeed
+ */
+INT Schwarz_setup_with_blocks(Schwarz_data *Schwarz,
+			      Schwarz_param *param,
+			      const INT nblk,
+			      const INT *iblk,
+			      const INT *jblk)
+{
+  INT n = Schwarz->A.row, i, nnzb = iblk[nblk], max_blk_size = 0;
+  INT *iblock, *jblock, *mask;
+  Schwarz->Schwarz_type = param->Schwarz_type;
+  Schwarz->swzparam = param;
+  iblock = (INT *)calloc(nblk+1, sizeof(INT));
+  jblock = (INT *)calloc((nnzb > 0) ? nnzb : 1, sizeof(INT));
+  mask   = (INT *)calloc(n, sizeof(INT));
+  for (i=0; i<n; ++i) mask[i] = -1;
+  iblock[0] = 0;
+  for (i=0; i<nblk; ++i) {
+    iblock[i+1] = iblk[i+1] - iblk[0];
+    if (iblk[i+1]-iblk[i] > max_blk_size) max_blk_size = iblk[i+1]-iblk[i];
+  }
+  for (i=0; i<nnzb-iblk[0]; ++i) jblock[i] = jblk[iblk[0]+i];
+  return Schwarz_setup_blocks(Schwarz, param, nblk, iblock, jblock, mask, max_blk_size);
 }
 
 /*---------------------------------*/

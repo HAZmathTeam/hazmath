@@ -158,6 +158,29 @@ void vmb_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) 
 }
 
 /* ======================================================================
+ *  Schwarz smoother on level lev (used when lev < param->Schwarz_levels).
+ *  Blocks: rows of Pt = P^T, i.e. the nonzeros in each column of P, if
+ *  param->Schwarz_blocks == 1; otherwise level sets around seeds as in
+ *  Schwarz_setup().
+ * ====================================================================== */
+static void rs_schwarz_setup(AMG_data* mgl, AMG_param* param, INT lev,
+                             const dCSRmat* Pt) {
+  Schwarz_param swzparam;
+  memset(&swzparam, 0, sizeof(Schwarz_param));
+  swzparam.print_level       = param->print_level;
+  swzparam.Schwarz_type      = param->Schwarz_type;
+  swzparam.Schwarz_maxlvl    = param->Schwarz_maxlvl;
+  swzparam.Schwarz_mmsize    = param->Schwarz_mmsize;
+  swzparam.Schwarz_blksolver = param->Schwarz_blksolver;
+  mgl[lev].Schwarz.A = dcsr_sympat(&mgl[lev].A);
+  if (param->Schwarz_blocks == 1)
+    Schwarz_setup_with_blocks(&mgl[lev].Schwarz, &swzparam, Pt->row, Pt->IA, Pt->JA);
+  else
+    Schwarz_setup(&mgl[lev].Schwarz, &swzparam, NULL);
+  mgl[lev].Schwarz.swzparam = NULL; /* swzparam is local to this function */
+}
+
+/* ======================================================================
  *  Classical Ruge-Stuben hierarchy
  * ====================================================================== */
 void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
@@ -235,9 +258,13 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
 
     dCSRmat Ac_new;
     dcsr_rap(&Pt, &mgl[nlev - 1].A, &mgl[nlev - 1].P, &Ac_new);
-    dcsr_free(&Pt);
     fprintf(stderr, "done (%.3f s)\n", (double)(clock() - clk_rap) / CLOCKS_PER_SEC);
     fflush(stderr);
+
+    /* Schwarz smoother on this level, if requested */
+    if (nlev - 1 < param->Schwarz_levels)
+      rs_schwarz_setup(mgl, param, nlev - 1, &Pt);
+    dcsr_free(&Pt);
 
     /* Symmetrize: Ac = (Ac + Ac') / 2 */
     fprintf(stderr, "    symmetrize ... "); fflush(stderr);
@@ -272,6 +299,8 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
   }
 
   mgl[0].num_levels = nlev;
+  /* levels with a Schwarz smoother (all levels that have a P) */
+  mgl[0].Schwarz_levels = (param->Schwarz_levels > 0) ? MIN(param->Schwarz_levels, nlev - 1) : 0;
 
   /* Coarsest-level solver: try ichol, fall back to direct if it fails */
   rs_level_aux* coarsest_aux = RS_AUX(mgl, nlev - 1);
@@ -290,7 +319,6 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
  * ====================================================================== */
 void rs_amg_rebuild_values(AMG_data* mgl, AMG_param* param, const dCSRmat* A_new) {
   INT nlev = mgl[0].num_levels;
-  (void)param;
 
   /* Replace level 0 matrix */
   dcsr_free(&mgl[0].A);
@@ -326,6 +354,13 @@ void rs_amg_rebuild_values(AMG_data* mgl, AMG_param* param, const dCSRmat* A_new
 
     dCSRmat Ac_new;
     dcsr_rap(&Pt, &mgl[k].A, &mgl[k].P, &Ac_new);
+
+    /* Schwarz smoother: the block matrices depend on the values of A */
+    if (k < mgl[0].Schwarz_levels) {
+      schwarz_data_free(&mgl[k].Schwarz);
+      memset(&mgl[k].Schwarz, 0, sizeof(Schwarz_data));
+      rs_schwarz_setup(mgl, param, k, &Pt);
+    }
     dcsr_free(&Pt);
 
     /* Symmetrize: Ac = (Ac + Ac') / 2 */
@@ -367,7 +402,9 @@ void rs_amg_rebuild_values(AMG_data* mgl, AMG_param* param, const dCSRmat* A_new
 /* ====================================================================== */
 void rs_amg_free(AMG_data* mgl) {
   INT nlev = mgl[0].num_levels;
+  INT nswz = mgl[0].Schwarz_levels;
   for (INT k = 0; k < nlev; k++) {
+    if (k < nswz) schwarz_data_free(&mgl[k].Schwarz);
     dcsr_free(&mgl[k].A);
     if (k < nlev - 1)
       dcsr_free(&mgl[k].P);

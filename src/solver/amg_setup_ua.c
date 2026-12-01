@@ -1372,7 +1372,8 @@ static SHORT amg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
     while ( (mgl[lvl].A.row > min_cdof) && (lvl < max_levels-1) ) {
 
       /*-- Setup Schwarz smoother if necessary */
-      if ( lvl < param->Schwarz_levels ) {
+      // with Schwarz_blocks=1 the blocks come from P; set up after P below
+      if ( lvl < param->Schwarz_levels && param->Schwarz_blocks != 1 ) {
           mgl[lvl].Schwarz.A = dcsr_sympat(&mgl[lvl].A);
           Schwarz_setup(&mgl[lvl].Schwarz, &swzparam,NULL);
       }
@@ -1454,6 +1455,13 @@ static SHORT amg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
         dcsr_rap_agg(&mgl[lvl].R, &mgl[lvl].A, &mgl[lvl].P,
                                &mgl[lvl+1].A);
 
+        /*-- Schwarz smoother with blocks = nonzeros in the columns of P */
+        if ( lvl < param->Schwarz_levels && param->Schwarz_blocks == 1 ) {
+            mgl[lvl].Schwarz.A = dcsr_sympat(&mgl[lvl].A);
+            Schwarz_setup_with_blocks(&mgl[lvl].Schwarz, &swzparam, mgl[lvl].R.row,
+                                      mgl[lvl].R.IA, mgl[lvl].R.JA);
+        }
+
         dcsr_free(&Neighbor[lvl]);
         ivec_free(&vertices[lvl]);
 
@@ -1477,7 +1485,7 @@ static SHORT amg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
             dcsr_transz(&mgl[lvl].A, NULL, &A_tran);
             dcsr_cp(&A_tran, &mgl[lvl].A);
             dcsr_free(&A_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0, 0);
             break;
         }
 	  //#endif
@@ -1610,7 +1618,8 @@ static SHORT amg_setup_smoothP_smoothR(AMG_data *mgl,
     while ( (mgl[lvl].A.row > min_cdof) && (lvl < max_levels-1) ) {
 
         /*-- Setup Schwarz smoother if necessary */
-        if ( lvl < param->Schwarz_levels ) {
+        // with Schwarz_blocks=1 the blocks come from P; set up after P below
+        if ( lvl < param->Schwarz_levels && param->Schwarz_blocks != 1 ) {
           mgl[lvl].Schwarz.A=dcsr_sympat(&mgl[lvl].A);
           Schwarz_setup(&mgl[lvl].Schwarz, &swzparam,NULL);
           //printf("Schwarz setup done!\n");
@@ -1695,6 +1704,13 @@ static SHORT amg_setup_smoothP_smoothR(AMG_data *mgl,
         dcsr_rap(&mgl[lvl].R, &mgl[lvl].A, &mgl[lvl].P,
                                &mgl[lvl+1].A);
 
+        /*-- Schwarz smoother with blocks = nonzeros in the columns of P */
+        if ( lvl < param->Schwarz_levels && param->Schwarz_blocks == 1 ) {
+            mgl[lvl].Schwarz.A = dcsr_sympat(&mgl[lvl].A);
+            Schwarz_setup_with_blocks(&mgl[lvl].Schwarz, &swzparam, mgl[lvl].R.row,
+                                      mgl[lvl].R.IA, mgl[lvl].R.JA);
+        }
+
         dcsr_free(&Neighbor[lvl]);
         ivec_free(&vertices[lvl]);
 
@@ -1719,7 +1735,7 @@ static SHORT amg_setup_smoothP_smoothR(AMG_data *mgl,
       //     fasp_dcsr_sort(&Ac_tran);
       dcsr_cp(&Ac_tran, &mgl[lvl].A);
       dcsr_free(&Ac_tran);
-      mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0);
+      mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0, 0);
       break;
     }
 	    //#endif
@@ -1960,7 +1976,7 @@ static SHORT famg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
             //     fasp_dcsr_sort(&Ac_tran);
             dcsr_cp(&Ac_tran, &mgl[lvl].A);
             dcsr_free(&Ac_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0, 0);
             break;
         }
 	  //#endif
@@ -2196,7 +2212,7 @@ static SHORT famg_setup_smoothP_smoothR(AMG_data *mgl,
             //     fasp_dcsr_sort(&Ac_tran);
             dcsr_cp(&Ac_tran, &mgl[lvl].A);
             dcsr_free(&Ac_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0, 0);
             break;
         }
 	  //#endif
@@ -2413,7 +2429,7 @@ static SHORT amg_setup_unsmoothP_unsmoothR_bsr(AMG_data_bsr   *mgl,
             dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
             dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
             dcsr_free(&Ac_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0, 0);
             break;
         }
 	  //#endif
@@ -2668,7 +2684,7 @@ static SHORT amg_setup_general_bdcsr(AMG_data_bdcsr *mgl,
       dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
       dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
       dcsr_free(&Ac_tran);
-      mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0);
+      mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0, 0);
       break;
     }
 	  //#endif
@@ -2883,7 +2899,7 @@ static SHORT amg_setup_bdcsr_metric(AMG_data_bdcsr *mgl,
             dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
             dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
             dcsr_free(&Ac_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0, 0);
             break;
         }
 	  //#endif

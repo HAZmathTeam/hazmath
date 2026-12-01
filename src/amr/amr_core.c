@@ -294,7 +294,7 @@ static void dgs_initialize(scomplex* sc, INT* color, INT N) {
      and rebuilt by find_nbr in scfinalize */
 }
 /**********************************************************************/
-/* Geometry-aware DGS coloring (see src/amr/dgs_geometric_coloring.tex)*/
+/* Geometry-aware DGS coloring                                      */
 /* All steps are linear in ns and nv: local work per simplex, CSR     */
 /* adjacency, breadth first search, flag arrays.                      */
 /**********************************************************************/
@@ -537,8 +537,8 @@ static void dgs_best_permutation(const scomplex* sc, const INT* color, const INT
 /*!
  * \fn INT dgs_init_geometric(scomplex *sc, INT *nlong, INT *nlong_default)
  *
- * \brief DGS initialization with a geometry-aware vertex coloring
- *        (src/amr/dgs_geometric_coloring.tex). If the mesh has a
+ * \brief DGS initialization with a geometry-aware vertex coloring.
+ *        If the mesh has a
  *        coloring with dim+1 colors, it is used, with the two top colors
  *        given to the pair of color classes joined by the most longest
  *        edges. Otherwise the band heuristic is compared with the default

@@ -8,7 +8,7 @@
 % output flags
 %---------------%
 
-print_level			= 0;	% how much information to print out: 0 Nothing | >0 Something
+print_level			= 3;	% how much information to print out: 0 Nothing | >0 Something
 
 %---------------%
 % files
@@ -45,24 +45,28 @@ nonlinear_itsolver_toltype	= 0 	% type of tolerance for nonlinear solver 1 - ||n
 % linear solver
 %---------------%
 
-linear_itsolver_type		= 1   	% 0 Direct Solve | 1 CG | 2 MINRES | 3 GMRES
+linear_itsolver_type		= 3   	% 0 Direct Solve | 1 CG | 2 MINRES | 3 GMRES (GMRES for precond 3 and 4: nonsymmetric)
 linear_itsolver_maxit		= 100  	% maximal iterations of linear iterative solver
 linear_itsolver_tol		= 1e-6  % tolerance for linear iterative solver
 linear_stop_type		= 2     	% 1 ||r||/||b|| | 2 ||r||_B/||b||_B | % 3 ||r||/||x||
 linear_restart 			= 100		% restart for GMRes
 
-linear_precond_type		= 2		%  0 Null | 1 Diag | 2 AMG
+linear_precond_type		= 4		%  0 Null | 1 Diag | 2 AMG | 3 Multigraph (Bank-Smith 2002, src/solver/haz_multigraph.c) | 4 KXZ graph matching multigrid (Kim-Xu-Zikatanov 2003, src/solver/haz_kxz.c; no parameters)
                                     % 10: direct solve on interface part + AMG on the whole matrix (nonsymmetric multiplicative version)
                                     % 11: direct on interface part + AMG on the whole matrix (additive version)
                                     % 12: Schwarz method on interface part + AMG on the whole matrix (nonsymmetric multiplicative version)
                                     % 13: Schwarz method on interface part + AMG on the whole matrix (additive version)
                                     % 14: Schwarz method on interface part + AMG on the whole matrix (symmetric multiplicative version)
+multigraph_dtol		= 1e-2		% multigraph: drop tolerance of the incomplete factorizations
+multigraph_maxfil	= 32		% multigraph: nnz(U) <= maxfil*n on every level (0: no bound)
+multigraph_maxlvl	= 20		% multigraph: maximal number of levels
+multigraph_theta	= 2.0		% multigraph: ordered smoother (Kim-Xu-Zikatanov 2003), keep a_ij if |a_ij| >= |a_ji|/theta (0: off)
 
 %----------------------------------------------%
 % parameters for Algebraic Multigrid           %
 %----------------------------------------------%
 
-AMG_type 			= UA	% UA Unsmoothed AMG | SA Smoothed AMG | MUA Metric Unsmoothed AMG | MSA Metric Smoothed AMG
+AMG_type 			= UA	% UA Unsmoothed AMG | SA Smoothed AMG | C classical AMG, V or W cycle only | MUA Metric Unsmoothed AMG | MSA Metric Smoothed AMG
 AMG_cycle_type	    = V    % V V-cycle | W W-cycle | A AMLI-cycle | NA Nonlinear AMLI-cycle | ADD additive cycle
 AMG_levels			= 3	%
 AMG_tol				= 1e-8
@@ -70,13 +74,14 @@ AMG_maxit			= 1
 
 AMG_smoother			= GS	% JACOBI | GS | SGS | SOR | SSOR | L1DIAG |
                                 % Extra smoothers for block_dCSRmat: JACOBI_GS | JACOBI_SGS |
-AMG_Schwarz_levels      = 0      % number of levels using Schwarz smoother
+AMG_Schwarz_levels      = 2      % number of levels using Schwarz smoother
+AMG_Schwarz_blocks      = 1      % Schwarz blocks: 0 level sets around seeds | 1 nonzeros in each column of the prolongation P
 AMG_relaxation			= 1.0   % Relaxation for SOR
 AMG_presmooth_iter		= 1
 AMG_postsmooth_iter		= 1
 
 AMG_coarse_dof			= 100
-AMG_coarse_solver		= 32    % coarsest solver: 0 iterative | 32 UMFPACK
+AMG_coarse_solver		= 32    % coarsest solver: 0 iterative | 32 direct (direct.c: UMFPACK if hazmath is built with SuiteSparse, otherwise the HAZmath solver with AMD ordering)
 AMG_coarse_scaling		= ON	% OFF | ON
 
 AMG_amli_degree          	= 2     % degree of the polynomial used by AMLI cycle
@@ -93,4 +98,4 @@ AMG_max_aggregation		= 20	% Max size of aggregations
 Schwarz_mmsize           = 200    % max block size
 Schwarz_maxlvl           = 1      % level used to form blocks
 Schwarz_type             = 1      % 1 forward | 2 backward | 3 symmetric
-Schwarz_blksolver        = 32     % sub-block solvers: 0 iterative | 32 UMFPack |
+Schwarz_blksolver        = 32     % sub-block solvers: 0 iterative | 32 direct (direct.c: UMFPACK if hazmath is built with SuiteSparse, otherwise the HAZmath solver with AMD ordering)

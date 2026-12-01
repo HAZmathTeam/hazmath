@@ -42,7 +42,7 @@ static const char *umfpack_status_text(INT status)
  * failed, and NULL is returned), so that directsolve_HAZ can report the
  * failure and return it instead of calling the solve with no
  * factorization. */
-static void *factorize_status(dCSRmat *ptrA, const SHORT prtlvl, INT *status_out);
+static void *factorize_status(dCSRmat *ptrA, const SHORT is_sym, const SHORT prtlvl, INT *status_out);
 
 /************************************************************/
 /**
@@ -91,7 +91,7 @@ INT directsolve_HAZ(dCSRmat *A,
   // Factorize
   //  fprintf(stdout,"\n%s: USING UMFPACK\n\n",__FUNCTION__);fflush(stdout);
   INT err_flag_fac;
-  Numeric = factorize_status(&At,print_level,&err_flag_fac);
+  Numeric = factorize_status(&At,0,print_level,&err_flag_fac);
   if(err_flag_fac<0) {
     // report the factorization failure (not the solve's "invalid Numeric
     // object", which is what solving without a factorization gives)
@@ -111,7 +111,7 @@ INT directsolve_HAZ(dCSRmat *A,
   \"general\" matrices with symmetric pattern/.\n\n",\
         __FUNCTION__);
   //SHORT *more_params=NULL;
-  SHORT more_params[3]={0,1,0}; //={is_sym,use_perm,ordering_algorithm}
+  SHORT more_params[3]={0,1,1}; //={is_sym,use_perm,ordering_algorithm}; 1=AMD (src/graphs/amd.c)
   if(more_params[0]){
     fprintf(stdout,"\nThis choice of params only works for SPD matrices.  Good luck!");
   }
@@ -190,12 +190,12 @@ void* factorize_HAZ(dCSRmat *A,
   }
 
   // Factorize
-  Numeric = hazmath_factorize(&At,print_level);
+  Numeric = hazmath_factorize(&At,0,print_level);
   // Clean up
   dcsr_free(&At);
 #else
   // Factorize
-  Numeric = hazmath_factorize(A,print_level);
+  Numeric = hazmath_factorize(A,0,print_level);
   //  error_extlib(252, __FUNCTION__, "SuiteSparse");
   //  return 0;
 #endif
@@ -397,11 +397,14 @@ INT block_solve_HAZ(block_dCSRmat *bA,
 // NOT ANYMORE: hazmath calls suitesparse only if compiled.
 /*******************************************************************/
 /**
- * \fn void* hazmath_factorize (dCSRmat *ptrA, const SHORT prtlvl)
+ * \fn void* hazmath_factorize (dCSRmat *ptrA, const SHORT is_sym, const SHORT prtlvl)
  * \brief factorize A using either HAZmath or UMFpack
  *
  * \param ptrA Pointer to dCSRmat matrix (for UMFPACK transpose must
  *             have been done!)
+ *
+ * \param is_sym  1 if A is symmetric (HAZmath factorization U^T D U),
+ *                0 for a general matrix (L D U); ignored by UMFPACK
  *
  * \param Numeric   Pointer to the numerical factorization
  *
@@ -413,13 +416,15 @@ INT block_solve_HAZ(block_dCSRmat *bA,
  *
  */
 void* hazmath_factorize (dCSRmat *ptrA,
+                         const SHORT is_sym,
                          const SHORT prtlvl)
 {
   INT status;
-  return factorize_status(ptrA, prtlvl, &status);
+  return factorize_status(ptrA, is_sym, prtlvl, &status);
 }
 
 static void *factorize_status(dCSRmat *ptrA,
+                              const SHORT is_sym,
                               const SHORT prtlvl,
                               INT *status_out)
 {
@@ -455,7 +460,8 @@ static void *factorize_status(dCSRmat *ptrA,
   }
 #else
   //SHORT *more_params=NULL;
-  SHORT more_params[3]={1,1,0}; //={is_sym,use_perm,ordering_algorithm}
+  // is_sym=1 only for symmetric matrices (U^T D U); is_sym=0 general L D U
+  SHORT more_params[3]={is_sym,1,1}; //={is_sym,use_perm,ordering_algorithm}; 1=AMD (src/graphs/amd.c)
   //
   Numeric = run_hazmath_factorize(ptrA,(INT )prtlvl,(void *)more_params);
   //  error_extlib(253, __FUNCTION__, "SuiteSparse");

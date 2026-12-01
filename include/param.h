@@ -88,6 +88,12 @@ typedef struct {
     // Preconditioner
     INT linear_precond_type;                 /**< type of preconditioner for iterative solvers */
 
+    // multigraph preconditioner (Bank-Smith 2002, src/solver/haz_multigraph.c)
+    REAL multigraph_dtol;    /**< drop tolerance */
+    INT  multigraph_maxfil;  /**< fill bound: nnz(U) <= maxfil*n per level */
+    INT  multigraph_maxlvl;  /**< maximal number of levels */
+    REAL multigraph_theta;   /**< ordered smoother threshold (0: off) */
+
     // parameter for Schwarz method
     INT Schwarz_mmsize;  /**< maximal block size */
     INT Schwarz_maxlvl;  /**< maximal levels */
@@ -111,7 +117,8 @@ typedef struct {
     SHORT AMG_amli_degree;         /**< degree of the polynomial used by AMLI cycle */
     SHORT AMG_nl_amli_krylov_type; /**< type of Krylov method used by nonlinear AMLI cycle */
     INT AMG_Schwarz_levels;        /**< number of levels use Schwarz smoother */
-    REAL  AMG_fpwr;                 /**< fractional exponent for fractional smoothers */
+    SHORT AMG_Schwarz_blocks;      /**< AMG Schwarz blocks: 0 level sets around seeds | 1 nonzeros of the columns of P */
+    REAL  AMG_fpwr;                /**< fractional exponent for fractional smoothers */
 
     // Unsmoothed Aggregation AMG (UA AMG)
     SHORT AMG_aggregation_type;    /**< aggregation type */
@@ -150,6 +157,12 @@ typedef struct {
 
     // scaling parameter used in Argumented Lagrange type block preconditioners
     REAL AL_scaling_param;
+
+    // multigraph preconditioner (Bank-Smith 2002, src/solver/haz_multigraph.c)
+    REAL multigraph_dtol;    /**< drop tolerance */
+    INT  multigraph_maxfil;  /**< fill bound: nnz(U) <= maxfil*n per level */
+    INT  multigraph_maxlvl;  /**< maximal number of levels */
+    REAL multigraph_theta;   /**< ordered smoother threshold (0: off) */
 
 } linear_itsolver_param; /**< Parameters for iterative solvers */
 
@@ -230,6 +243,10 @@ typedef struct {
 
     //! number of levels use Schwarz smoother
     INT Schwarz_levels;
+
+    //! how the Schwarz blocks are formed: 0 level sets around seeds,
+    //! 1 nonzeros in each column of the prolongation P (rows of R=P^T)
+    SHORT Schwarz_blocks;
 
     //! maximal block size
     INT Schwarz_mmsize;

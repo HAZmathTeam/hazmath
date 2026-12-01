@@ -70,7 +70,11 @@ INCLUDE += -I$(HAZDIR)/include
 
 LIBS += $(HAZLIB) -lm 
 
-MGRAPH_WRAPPERDIR = $(realpath ../multigraph_wrap)
+# Bank's Multigraph (Fortran, not part of HAZmath):
+#   make WITH_MGRAPH=yes MGRAPH_SRCDIR=/path/to/multigraph/src
+# reads mg0.f and solver.f from MGRAPH_SRCDIR (nothing is written there) and
+# compiles them, with multigraph_solve.c, into examples/multigraph
+MGRAPH_WRAPPERDIR = $(realpath ../multigraph)
 DMGRAPH = 
 ifeq ($(WITH_MGRAPH),yes)
 ifneq "$(wildcard $(MGRAPH_SRCDIR) )" ""
@@ -92,7 +96,7 @@ ifeq ($(DMGRAPH),)
 	MGLIBS = 
 else
 	MGTARGET := multigraph
-	MGLIBS = $(MGRAPH_WRAPPERDIR)/multigraph_solve.o $(MGRAPH_SRCDIR)/solver.o
+	MGLIBS = $(MGRAPH_WRAPPERDIR)/multigraph_solve.o $(MGRAPH_WRAPPERDIR)/solver.o $(MGRAPH_WRAPPERDIR)/mg0.o -lgfortran
 endif
 
 ifeq ($(WITH_BLAS),1)
@@ -174,10 +178,9 @@ multigraph:
 		-a  -f $(MGRAPH_SRCDIR)/solver.f \
 		-a  -f $(MGRAPH_WRAPPERDIR)/multigraph_solve.c \
 		-a  -f $(MGRAPH_WRAPPERDIR)/multigraph_solve.h ] ; then \
-		 make -B CC=$(CC) FC=$(FC) $(INCLUDE) \
-		$(MGRAPH_SRCDIR)/mg0.o	\
-		$(MGRAPH_SRCDIR)/solver.o \
-		$(MGRAPH_WRAPPERDIR)/multigraph_solve.o ; \
+		$(FC) $(FFLAGS) -J$(MGRAPH_WRAPPERDIR) -c $(MGRAPH_SRCDIR)/mg0.f -o $(MGRAPH_WRAPPERDIR)/mg0.o && \
+		$(FC) $(FFLAGS) -J$(MGRAPH_WRAPPERDIR) -c $(MGRAPH_SRCDIR)/solver.f -o $(MGRAPH_WRAPPERDIR)/solver.o && \
+		$(CC) $(INCLUDE) $(CFLAGS) -c $(MGRAPH_WRAPPERDIR)/multigraph_solve.c -o $(MGRAPH_WRAPPERDIR)/multigraph_solve.o ; \
 	else \
 		echo "*******************************************************************"; \
 		echo "* One or more of the MULTIGRAPH sources were not found. " \

@@ -82,10 +82,38 @@ static void cf_bwd_gs(dCSRmat* A, const INT* cf_order, INT n,
  *
  *  Uses hazmath smoothers for GS and Jacobi, custom for L1 and CF-GS.
  * ====================================================================== */
+/* ======================================================================
+ *  Schwarz smoother on levels lev < mgl[0].Schwarz_levels.  The backward
+ *  (post-smoothing) sweep runs the blocks in the reverse order of the
+ *  forward sweep, as in mgcycle(), so the V-cycle stays symmetric.
+ * ====================================================================== */
+static void schwarz_smooth(AMG_data* mgl, INT lev, const REAL* b, REAL* x,
+                           INT nu, INT backward) {
+  INT n = mgl[lev].A.row;
+  dvector u_vec = {n, x};
+  dvector b_vec = {n, (REAL*)b};
+  SHORT stype = mgl[lev].Schwarz.Schwarz_type;
+  if (backward) {
+    switch (stype) {
+      case SCHWARZ_FORWARD:        mgl[lev].Schwarz.Schwarz_type = SCHWARZ_BACKWARD; break;
+      case SCHWARZ_FORWARD_LOCAL:  mgl[lev].Schwarz.Schwarz_type = SCHWARZ_BACKWARD_LOCAL; break;
+      case SCHWARZ_BACKWARD:       mgl[lev].Schwarz.Schwarz_type = SCHWARZ_FORWARD; break;
+      case SCHWARZ_BACKWARD_LOCAL: mgl[lev].Schwarz.Schwarz_type = SCHWARZ_FORWARD_LOCAL; break;
+      default: break; /* symmetric stays the same */
+    }
+  }
+  smoother_dcsr_Schwarz(&mgl[lev].Schwarz, &u_vec, &b_vec, nu);
+  mgl[lev].Schwarz.Schwarz_type = stype;
+}
+
 static void smooth_fwd(AMG_data* mgl, AMG_param* param, INT lev,
                        const REAL* b, REAL* x, INT nu) {
   rs_level_aux* aux = RS_AUX(mgl, lev);
   INT n = mgl[lev].A.row;
+  if (lev < mgl[0].Schwarz_levels) {
+    schwarz_smooth(mgl, lev, b, x, nu, 0);
+    return;
+  }
 
   switch (param->smoother) {
     case SMOOTHER_GS: {
@@ -114,6 +142,10 @@ static void smooth_bwd(AMG_data* mgl, AMG_param* param, INT lev,
                        const REAL* b, REAL* x, INT nu) {
   rs_level_aux* aux = RS_AUX(mgl, lev);
   INT n = mgl[lev].A.row;
+  if (lev < mgl[0].Schwarz_levels) {
+    schwarz_smooth(mgl, lev, b, x, nu, 1);
+    return;
+  }
 
   switch (param->smoother) {
     case SMOOTHER_GS: {

@@ -180,6 +180,66 @@ void smoother_dcsr_gs(dvector *u,
     return;
 }
 
+/**
+ * \fn void smoother_dcsr_gs_ord(dvector *u, dCSRmat *A, dvector *b,
+ *                               const INT *iord, INT L)
+ *
+ * \brief Forward Gauss-Seidel smoother in a given ordering: in every sweep
+ *        the unknowns are updated in the order iord[0], iord[1], ...,
+ *        iord[n-1]. If iord is NULL, this is smoother_dcsr_gs(u, 0, n-1,
+ *        1, A, b, L). A row whose diagonal entry is missing or has
+ *        absolute value at most SMALLREAL is not updated.
+ *
+ * \param u     Pointer to dvector: the unknowns (IN: initial, OUT: approximation)
+ * \param A     Pointer to dCSRmat: the coefficient matrix
+ * \param b     Pointer to dvector: the right hand side
+ * \param iord  Ordering: a permutation of 0, ..., n-1, or NULL
+ * \param L     Number of iterations
+ *
+ * \note  Used with the ordering of Kim, Xu and Zikatanov, Numer. Linear
+ *        Algebra Appl. 10 (2003) 181--195, Section 4 (src/solver/haz_kxz.c).
+ *
+ * \author Ludmil Zikatanov (with AI assistance, Claude Opus 5.5, Anthropic)
+ * \date   20261130
+ */
+void smoother_dcsr_gs_ord(dvector *u,
+                          dCSRmat *A,
+                          dvector *b,
+                          const INT *iord,
+                          INT L)
+{
+    const INT    n = A->row;
+    const INT   *ia=A->IA,*ja=A->JA;
+    const REAL  *aj=A->val,*bval=b->val;
+    REAL        *uval=u->val;
+
+    // local variables
+    INT   q,i,j,k;
+    REAL  t,d;
+
+    if (iord == NULL) {
+        smoother_dcsr_gs(u, 0, n-1, 1, A, b, L);
+        return;
+    }
+
+    while (L--) {
+        for (q=0;q<n;++q) {
+            i = iord[q];
+            t = bval[i];
+            d = 0.0;
+            for (k=ia[i];k<ia[i+1];++k) {
+                j=ja[k];
+                if (i!=j)
+                    t-=aj[k]*uval[j];
+                else
+                    d=aj[k];
+            }
+            if (ABS(d)>SMALLREAL) uval[i]=t/d;
+        } // end for q
+    } // end while
+    return;
+}
+
 
 /**
  * \fn void smoother_dcsr_sgs(dvector *u, dCSRmat *A, dvector *b, INT L)
@@ -2484,7 +2544,7 @@ void smoother_dcsr_Schwarz(const Schwarz_data *Schwarz,		\
 	    dcsr_cp(&blk_tran, &Aloc);
 	    //	dcsr_free(&blk_tran);
 	    //printf("size of block %d: nrow=%d, nnz=%d\n",i, blk[i].row, blk[i].nnz);
-	    numeric[0] = hazmath_factorize(&Aloc, 0);
+	    numeric[0] = hazmath_factorize(&Aloc, 0, 0);
 	    hazmath_solve(&Aloc, &rhsloc, &xloc, numeric[0], 0);
 	    break;      
 	  default:

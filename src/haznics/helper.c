@@ -2003,7 +2003,7 @@ precond* create_precond_metric_amg(block_dCSRmat *Ablock,
         dcsr_trans(&(schwarz_data->A), &A_tran);
         dcsr_cp(&A_tran, &(schwarz_data->A));
         if ( prtlvl > PRINT_NONE ) printf("Factorization for the interface block:\n");
-        LU_data[0] = hazmath_factorize(&(schwarz_data->A), prtlvl);
+        LU_data[0] = hazmath_factorize(&(schwarz_data->A), 0, prtlvl);
         dcsr_free(&A_tran);
 	//#else
 	//        error_extlib(257, __FUNCTION__, "SuiteSparse");

@@ -406,6 +406,50 @@ void param_input (const char *filenm,		\
             fgets(buffer,maxb,fp); // skip rest of line
         }
 
+        else if (strcmp(buffer,"multigraph_dtol")==0) {
+            val = fscanf(fp,"%s",buffer);
+            if (val!=1 || strcmp(buffer,"=")!=0) {
+                status = ERROR_INPUT_PAR; break;
+            }
+            val = fscanf(fp,"%lf",&dbuff);
+            if (val!=1) { status = ERROR_INPUT_PAR; break; }
+            inparam->multigraph_dtol = dbuff;
+            fgets(buffer,maxb,fp); // skip rest of line
+        }
+
+        else if (strcmp(buffer,"multigraph_maxfil")==0) {
+            val = fscanf(fp,"%s",buffer);
+            if (val!=1 || strcmp(buffer,"=")!=0) {
+                status = ERROR_INPUT_PAR; break;
+            }
+            val = fscanf(fp,"%lld",&long_ibuff); ibuff=(INT )long_ibuff;
+            if (val!=1) { status = ERROR_INPUT_PAR; break; }
+            inparam->multigraph_maxfil = ibuff;
+            fgets(buffer,maxb,fp); // skip rest of line
+        }
+
+        else if (strcmp(buffer,"multigraph_maxlvl")==0) {
+            val = fscanf(fp,"%s",buffer);
+            if (val!=1 || strcmp(buffer,"=")!=0) {
+                status = ERROR_INPUT_PAR; break;
+            }
+            val = fscanf(fp,"%lld",&long_ibuff); ibuff=(INT )long_ibuff;
+            if (val!=1) { status = ERROR_INPUT_PAR; break; }
+            inparam->multigraph_maxlvl = ibuff;
+            fgets(buffer,maxb,fp); // skip rest of line
+        }
+
+        else if (strcmp(buffer,"multigraph_theta")==0) {
+            val = fscanf(fp,"%s",buffer);
+            if (val!=1 || strcmp(buffer,"=")!=0) {
+                status = ERROR_INPUT_PAR; break;
+            }
+            val = fscanf(fp,"%lf",&dbuff);
+            if (val!=1) { status = ERROR_INPUT_PAR; break; }
+            inparam->multigraph_theta = dbuff;
+            fgets(buffer,maxb,fp); // skip rest of line
+        }
+
         else if (strcmp(buffer,"linear_precond_type")==0) {
             val = fscanf(fp,"%s",buffer);
             if (val!=1 || strcmp(buffer,"=")!=0) {
@@ -587,6 +631,17 @@ void param_input (const char *filenm,		\
             val = fscanf(fp,"%lld",&long_ibuff); ibuff=(INT )long_ibuff;
             if (val!=1) { status = ERROR_INPUT_PAR; break; }
             inparam->AMG_Schwarz_levels = ibuff;
+            fgets(buffer,maxb,fp); // skip rest of line
+        }
+
+        else if (strcmp(buffer,"AMG_Schwarz_blocks")==0) {
+            val = fscanf(fp,"%s",buffer);
+            if (val!=1 || strcmp(buffer,"=")!=0) {
+                status = ERROR_INPUT_PAR; break;
+            }
+            val = fscanf(fp,"%lld",&long_ibuff); ibuff=(INT )long_ibuff;
+            if (val!=1) { status = ERROR_INPUT_PAR; break; }
+            inparam->AMG_Schwarz_blocks = (SHORT )ibuff;
             fgets(buffer,maxb,fp); // skip rest of line
         }
 

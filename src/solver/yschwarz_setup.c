@@ -226,7 +226,7 @@ INT ySchwarz_setup(Schwarz_data *Schwarz,
       dcsr_cp(&blk_tran, &blk[i]);
       dcsr_free(&blk_tran);
       //printf("size of block %d: nrow=%d, nnz=%d\n",i, blk[i].row, blk[i].nnz);
-      numeric[i] = hazmath_factorize(&blk[i], 0);
+      numeric[i] = hazmath_factorize(&blk[i], 0, 0);
     }
     Schwarz->numeric = numeric;
 
@@ -364,7 +364,7 @@ INT ySchwarz_setup_with_seeds(Schwarz_data *Schwarz,
       dcsr_cp(&blk_tran, &blk[i]);
       dcsr_free(&blk_tran);
       //printf("size of block %d: nrow=%d, nnz=%d\n",i, blk[i].row, blk[i].nnz);
-      numeric[i] = hazmath_factorize(&blk[i], 0);
+      numeric[i] = hazmath_factorize(&blk[i], 0, 0);
     }
     Schwarz->numeric = numeric;
 

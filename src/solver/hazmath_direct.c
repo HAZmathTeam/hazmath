@@ -135,24 +135,55 @@ static void dcsr_trilu_diag(const SHORT is_sym,				\
   } else {
     //AL here should not be null!
     dcsr_transz(a,NULL,al);
-    // now grab the upper triangle in al which is the lower triangle of
-    // a by columns.
-    al->nnz=al->IA[0];
-    for(k=0;k<al->row;k++){
-      kj0=al->IA[k];
-      kj1=al->IA[k+1];
-      al->IA[k]=al->nnz;
+    /* Nonsymmetric case: numeric_factor_gen() uses the same pattern for
+       the strict upper triangle (a, by rows) and the strict lower
+       triangle (al, by columns). A pair a_kj, a_jk is therefore removed
+       only when both entries are zero; removing zeros from each triangle
+       separately gives different patterns when only one of a_kj, a_jk is
+       zero (ltz+AI 20261130). wa/wl hold row k of a and of al (= column k
+       of a); stamps ma/ml mark which entries belong to row k. */
+    INT nnzl, kl0, kl1, n=a->row, m=a->col;
+    REAL *wa=(REAL *)calloc(m>0?m:1,sizeof(REAL)), *wl=(REAL *)calloc(m>0?m:1,sizeof(REAL));
+    INT *ma=(INT *)malloc((m>0?m:1)*sizeof(INT)), *ml=(INT *)malloc((m>0?m:1)*sizeof(INT));
+    for(j=0;j<m;j++){ ma[j]=-1; ml[j]=-1; }
+    a->nnz=a->IA[0];
+    nnzl=al->IA[0];
+    for(k=0;k<n;k++){
+      kj0=a->IA[k];  kj1=a->IA[k+1];
+      kl0=al->IA[k]; kl1=al->IA[k+1];
+      for(kj=kj0;kj<kj1;kj++){ j=a->JA[kj];  ma[j]=k; wa[j]=a->val[kj]; }
+      for(kj=kl0;kj<kl1;kj++){ j=al->JA[kj]; ml[j]=k; wl[j]=al->val[kj]; }
+      a->IA[k]=a->nnz;
+      al->IA[k]=nnzl;
+      // strict upper triangle of a by rows and the diagonal; partner of
+      // a_kj (j>k) is a_jk = al(k,j)
       for(kj=kj0;kj<kj1;kj++){
+	j=a->JA[kj];
+	if(k==j) {
+	  adiag->val[k]=a->val[kj];
+	  continue;
+	}
+	if( (k-j)>0 ) continue; // lower is rowind>=colind
+	if( (a->val[kj]==0e0) && ((ml[j]!=k) || (wl[j]==0e0)) ) continue;
+	a->JA[a->nnz]=j;
+	a->val[a->nnz]=a->val[kj];
+	a->nnz++;
+      }
+      // strict lower triangle of a by columns (rows of al); partner of
+      // al(k,j) = a_jk (j>k) is a_kj
+      for(kj=kl0;kj<kl1;kj++){
 	j=al->JA[kj];
-	// skip even the diagonal here:
-	if( ((k-j)>=0) || (al->val[kj]==0e0) ) continue; // lower is rowind>=colind
-	al->JA[al->nnz]=j;
-	al->val[al->nnz]=al->val[kj];
-	al->nnz++;
+	if( (k-j)>=0 ) continue;
+	if( (al->val[kj]==0e0) && ((ma[j]!=k) || (wa[j]==0e0)) ) continue;
+	al->JA[nnzl]=j;
+	al->val[nnzl]=al->val[kj];
+	nnzl++;
       }
     }
-    al->IA[al->row]=al->nnz;
-    //fprintf(stdout,"nnnza=%d\n",al->nnz);fflush(stdout);
+    a->IA[n]=a->nnz;
+    al->IA[al->row]=nnzl;
+    al->nnz=nnzl;
+    free(wa); free(wl); free(ma); free(ml);
     if(al->nnz>0){
       al->JA=realloc(al->JA,al->nnz*sizeof(INT));
       al->val=realloc(al->val,al->nnz*sizeof(REAL));
@@ -162,6 +193,16 @@ static void dcsr_trilu_diag(const SHORT is_sym,				\
       al->JA=NULL;
       al->val=NULL;
     }
+    if(a->nnz>0){
+      a->JA=realloc(a->JA,a->nnz*sizeof(INT));
+      a->val=realloc(a->val,a->nnz*sizeof(REAL));
+    }else{
+      free(a->JA);
+      free(a->val);
+      a->JA=NULL;
+      a->val=NULL;
+    }
+    return;
   }
   /****************************************************************/
   // now upper triangle and the diagonal (if is_sym<>0 we come here too):
@@ -681,7 +722,10 @@ void *run_hazmath_factorize(dCSRmat *A, INT print_level,	\
     perm->val=calloc(perm->row,sizeof(INT));
 //OLD    do_permutation(perm,A->col,A->IA,A->JA,(const SHORT )extra[2]);
     ivector iperm; iperm.row=0;iperm.val=NULL;
-    do_permutation(A,perm->val,iperm.val);
+    // permute_algorithm=1: approximate minimum degree (src/graphs/amd.c);
+    // falls back to do_permutation() if the ordering fails.
+    if((permute_algorithm!=1) || (haz_amd(A->row,A->IA,A->JA,perm->val,NULL)<0))
+      do_permutation(A,perm->val,iperm.val);
   } else {
     perm->row=0;
     free(perm->val);perm->val=NULL;

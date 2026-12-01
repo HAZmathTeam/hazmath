@@ -163,6 +163,8 @@
 #define PREC_NULL               0  /**< with no precond */
 #define PREC_DIAG               1  /**< with diagonal precond */
 #define PREC_AMG                2  /**< with AMG precond */
+#define PREC_MULTIGRAPH         3  /**< with multigraph precond (Bank-Smith 2002, src/solver/haz_multigraph.c) */
+#define PREC_KXZ                4  /**< with graph matching multigrid precond (Kim-Xu-Zikatanov 2003, src/solver/haz_kxz.c) */
 #define PREC_HX_CURL_A          6  /**< with additive HX preconditioner for H(curl) problem */
 #define PREC_HX_CURL_M          7  /**< with multiplicative HX preconditioner for H(curl) problem */
 #define PREC_HX_DIV_A           8  /**< with additive HX preconditioner for H(div) problem */

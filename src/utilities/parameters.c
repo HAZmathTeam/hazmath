@@ -99,6 +99,12 @@ void param_input_init (input_param *inparam)
     inparam->linear_itsolver_maxit    = 500;
     inparam->linear_restart           = 25;
 
+    // multigraph preconditioner
+    inparam->multigraph_dtol          = 1e-2;
+    inparam->multigraph_maxfil        = 32; // as in the EAFE driver (mgraph.c)
+    inparam->multigraph_maxlvl        = 20;
+    inparam->multigraph_theta         = 2.0;
+
     // AMG method parameters
     inparam->AMG_type                 = UA_AMG;
     inparam->AMG_levels               = 10;
@@ -113,6 +119,7 @@ void param_input_init (input_param *inparam)
     inparam->AMG_tol                  = 1e-6;
     inparam->AMG_maxit                = 1;
     inparam->AMG_Schwarz_levels       = 0;
+    inparam->AMG_Schwarz_blocks       = 0;
     inparam->AMG_coarse_scaling       = OFF;
     inparam->AMG_amli_degree          = 1;
     inparam->AMG_nl_amli_krylov_type  = 2;
@@ -187,6 +194,7 @@ void param_amg_init (AMG_param *amgparam)
 
     // Schwarz smoother parameters
     amgparam->Schwarz_levels       = 0; // how many levels will use Schwarz smoother
+    amgparam->Schwarz_blocks       = 0; // 0 level sets around seeds | 1 columns of P
     amgparam->Schwarz_mmsize       = 200;
     amgparam->Schwarz_maxlvl       = -1; // blocksize -- vertices with smaller distance
     amgparam->Schwarz_type         = 1;
@@ -249,6 +257,12 @@ void param_linear_solver_init (linear_itsolver_param *itsparam)
     // HX preconditioner
     itsparam->HX_smooth_iter       = 1;
 
+    // multigraph preconditioner
+    itsparam->multigraph_dtol      = 1e-2;
+    itsparam->multigraph_maxfil    = 32; // as in the EAFE driver (mgraph.c)
+    itsparam->multigraph_maxlvl    = 20;
+    itsparam->multigraph_theta     = 2.0;
+
 }
 
 /*************************************************************************************/
@@ -280,6 +294,11 @@ void param_linear_solver_set (linear_itsolver_param *itsparam,
     }
 
     itsparam->HX_smooth_iter = inparam->HX_smooth_iter;
+
+    itsparam->multigraph_dtol   = inparam->multigraph_dtol;
+    itsparam->multigraph_maxfil = inparam->multigraph_maxfil;
+    itsparam->multigraph_maxlvl = inparam->multigraph_maxlvl;
+    itsparam->multigraph_theta  = inparam->multigraph_theta;
 
 }
 
@@ -333,6 +352,7 @@ void param_amg_set (AMG_param *amgparam,
     amgparam->smooth_filter        = inparam->AMG_smooth_filter;
 
     amgparam->Schwarz_levels       = inparam->AMG_Schwarz_levels;
+    amgparam->Schwarz_blocks       = inparam->AMG_Schwarz_blocks;
     amgparam->Schwarz_mmsize       = inparam->Schwarz_mmsize;
     amgparam->Schwarz_maxlvl       = inparam->Schwarz_maxlvl;
     amgparam->Schwarz_type         = inparam->Schwarz_type;
@@ -401,6 +421,7 @@ void param_amg_cp (AMG_param *amgparam1,
     amgparam2->smooth_filter        = amgparam1->smooth_filter;
 
     amgparam2->Schwarz_levels       = amgparam1->Schwarz_levels;
+    amgparam2->Schwarz_blocks       = amgparam1->Schwarz_blocks;
     amgparam2->Schwarz_mmsize       = amgparam1->Schwarz_mmsize;
     amgparam2->Schwarz_maxlvl       = amgparam1->Schwarz_maxlvl;
     amgparam2->Schwarz_type         = amgparam1->Schwarz_type;
@@ -471,6 +492,13 @@ void param_linear_solver_print (linear_itsolver_param *itsparam)
 
         if ( (itsparam->linear_precond_type == PREC_HX_CURL_A) || (itsparam->linear_precond_type == PREC_HX_CURL_M) )
             printf("HX precond number of smooth:       %lld\n", (long long )itsparam->HX_smooth_iter);
+
+        if ( itsparam->linear_precond_type == PREC_MULTIGRAPH ) {
+            printf("Multigraph drop tolerance:         %.2e\n", itsparam->multigraph_dtol);
+            printf("Multigraph fill bound maxfil:      %lld\n", (long long )itsparam->multigraph_maxfil);
+            printf("Multigraph max levels:             %lld\n", (long long )itsparam->multigraph_maxlvl);
+            printf("Multigraph ordered smoother theta: %.2e\n", itsparam->multigraph_theta);
+        }
 
         printf("-----------------------------------------------\n\n");
 
@@ -552,6 +580,7 @@ void param_amg_print (AMG_param *amgparam)
         if (amgparam->Schwarz_levels>0){
             printf("AMG Schwarz smoother level:        %lld\n", (long long )amgparam->Schwarz_levels);
             printf("AMG Schwarz type:                  %lld\n", (long long )amgparam->Schwarz_type);
+            printf("AMG Schwarz blocks (1=cols of P):  %lld\n", (long long )amgparam->Schwarz_blocks);
             printf("AMG Schwarz forming block level:   %lld\n", (long long )amgparam->Schwarz_maxlvl);
             printf("AMG Schwarz maximal block size:    %lld\n", (long long )amgparam->Schwarz_mmsize);
         }

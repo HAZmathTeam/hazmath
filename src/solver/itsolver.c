@@ -846,6 +846,181 @@ INT linear_solver_dcsr_krylov_diag(dCSRmat *A,
 }
 
 /********************************************************************************************/
+/* data and action of the classical AMG V/W-cycle preconditioner */
+typedef struct {
+    AMG_data  *mgl;
+    AMG_param *param;
+} rsamg_precond_data;
+
+static void precond_rsamg(REAL *r, REAL *z, void *data)
+{
+    rsamg_precond_data *d = (rsamg_precond_data *)data;
+    rs_amg_vcycle_precond(d->mgl, d->param, r, z);
+}
+
+/**
+ * \fn INT linear_solver_dcsr_krylov_rsamg (dCSRmat *A, dvector *b, dvector *x,
+ *                                        linear_itsolver_param *itparam, AMG_param *amgparam)
+ *
+ * \brief Solve Ax=b by Krylov methods preconditioned with classical
+ *        AMG from src/amg_classical: rs_amg_build_hierarchy
+ *        and the symmetric cycle rs_amg_vcycle_precond. Used by
+ *        linear_solver_dcsr_krylov_amg when amgparam->AMG_type == C_AMG.
+ *
+ * \note  Uses strong_coupled (strength threshold), coarse_dof, max_levels,
+ *        smoother, presmooth_iter, cycle_type (1 V, 2 W), and the Schwarz
+ *        parameters Schwarz_levels, Schwarz_blocks, Schwarz_type,
+ *        Schwarz_blksolver from amgparam.
+ *
+ * \return          Iteration number if converges; ERROR otherwise.
+ */
+INT linear_solver_dcsr_krylov_rsamg(dCSRmat *A,
+                                    dvector *b,
+                                    dvector *x,
+                                    linear_itsolver_param *itparam,
+                                    AMG_param *amgparam)
+{
+    const SHORT prtlvl = itparam->linear_print_level;
+    INT  status = SUCCESS;
+    REAL solver_start, solver_end, setup_start, setup_end;
+
+    get_time(&solver_start);
+    if ( prtlvl > PRINT_NONE ) printf("\n Calling classical AMG ...\n");
+
+    AMG_data *mgl = amg_data_create(amgparam->max_levels);
+    get_time(&setup_start);
+    rs_amg_build_hierarchy(mgl, amgparam, A);
+    get_time(&setup_end);
+    if ( prtlvl >= PRINT_MIN ) {
+        printf("Classical AMG: %lld levels, Schwarz smoother on %lld levels\n",
+               (long long )mgl[0].num_levels, (long long )mgl[0].Schwarz_levels);
+        print_cputime("Classical AMG setup", setup_end - setup_start);
+    }
+
+    rsamg_precond_data pcdata = {mgl, amgparam};
+    precond pc;
+    pc.data = &pcdata;
+    pc.fct  = precond_rsamg;
+
+    status = solver_dcsr_linear_itsolver(A, b, x, &pc, itparam);
+
+    if ( prtlvl >= PRINT_MIN ) {
+        get_time(&solver_end);
+        print_cputime("Classical AMG_Krylov method totally", solver_end - solver_start);
+        fprintf(stdout,"**********************************************************\n");
+    }
+
+    rs_amg_free(mgl); /* frees mgl as well */
+    return status;
+}
+
+/********************************************************************************************/
+/**
+ * \fn INT linear_solver_dcsr_krylov_multigraph (dCSRmat *A, dvector *b, dvector *x,
+ *                                             linear_itsolver_param *itparam)
+ *
+ * \brief Solve Ax=b by Krylov methods preconditioned with the algebraic
+ *        multilevel multigraph method of R. E. Bank and R. K. Smith
+ *        (author's preprint:
+ *        https://ccom.ucsd.edu/~reb/reports/a88.pdf.gz), with AMD
+ *        ordering (V-cycle, coarsening of Bank and Smith); see
+ *        src/solver/haz_multigraph.c.
+ *        Written from the preprint only: no translation or modification
+ *        of Bank's MULTIGRAPH code is contained or used.
+ *
+ * \note  Uses multigraph_dtol, multigraph_maxfil, multigraph_maxlvl,
+ *        multigraph_theta from itparam. GMRES is the intended outer
+ *        iteration for nonsymmetric A.
+ *
+ * \return          Iteration number if converges; ERROR otherwise.
+ */
+INT linear_solver_dcsr_krylov_multigraph(dCSRmat *A,
+                                         dvector *b,
+                                         dvector *x,
+                                         linear_itsolver_param *itparam)
+{
+    const SHORT prtlvl = itparam->linear_print_level;
+    INT  status = SUCCESS;
+    REAL solver_start, solver_end, setup_start, setup_end;
+
+    get_time(&solver_start);
+    if ( prtlvl > PRINT_NONE ) printf("\n Calling multigraph preconditioner ...\n");
+
+    get_time(&setup_start);
+    void *mg = haz_multigraph_setup_opts(A, NULL, itparam->multigraph_dtol,
+                                         itparam->multigraph_maxfil,
+                                         itparam->multigraph_maxlvl,
+                                         itparam->multigraph_theta,
+                                         0, 0, prtlvl);   /* coarse_type 0, mincp 0 */
+    get_time(&setup_end);
+    if ( prtlvl >= PRINT_MIN ) print_cputime("Multigraph setup", setup_end - setup_start);
+
+    precond pc;
+    pc.data = mg;
+    pc.fct  = haz_multigraph_precond;
+
+    status = solver_dcsr_linear_itsolver(A, b, x, &pc, itparam);
+
+    if ( prtlvl >= PRINT_MIN ) {
+        get_time(&solver_end);
+        print_cputime("Multigraph_Krylov method totally", solver_end - solver_start);
+        fprintf(stdout,"**********************************************************\n");
+    }
+
+    haz_multigraph_free(mg);
+    return status;
+}
+
+/********************************************************************************************/
+/**
+ * \fn INT linear_solver_dcsr_krylov_kxz (dCSRmat *A, dvector *b, dvector *x,
+ *                                      linear_itsolver_param *itparam)
+ *
+ * \brief Solve Ax=b by Krylov methods preconditioned with the multigrid
+ *        method based on graph matching of Kim, Xu and Zikatanov,
+ *        Numer. Linear Algebra Appl. 10 (2003) 181--195 (W-cycle, ordered
+ *        Gauss-Seidel, no parameters); see src/solver/haz_kxz.c.
+ *
+ * \note  GMRES is the intended outer iteration; the preconditioner is not
+ *        symmetric.
+ *
+ * \return          Iteration number if converges; ERROR otherwise.
+ */
+INT linear_solver_dcsr_krylov_kxz(dCSRmat *A,
+                                  dvector *b,
+                                  dvector *x,
+                                  linear_itsolver_param *itparam)
+{
+    const SHORT prtlvl = itparam->linear_print_level;
+    INT  status = SUCCESS;
+    REAL solver_start, solver_end, setup_start, setup_end;
+
+    get_time(&solver_start);
+    if ( prtlvl > PRINT_NONE ) printf("\n Calling KXZ matching multigrid preconditioner ...\n");
+
+    get_time(&setup_start);
+    void *mg = haz_kxz_setup(A, prtlvl);
+    get_time(&setup_end);
+    if ( mg == NULL ) return ERROR_DATA_ZERODIAG;
+    if ( prtlvl >= PRINT_MIN ) print_cputime("KXZ setup", setup_end - setup_start);
+
+    precond pc;
+    pc.data = mg;
+    pc.fct  = haz_kxz_precond;
+
+    status = solver_dcsr_linear_itsolver(A, b, x, &pc, itparam);
+
+    if ( prtlvl >= PRINT_MIN ) {
+        get_time(&solver_end);
+        print_cputime("KXZ_Krylov method totally", solver_end - solver_start);
+        fprintf(stdout,"**********************************************************\n");
+    }
+
+    haz_kxz_free(mg);
+    return status;
+}
+
+/********************************************************************************************/
 /**
  * \fn INT linear_solver_dcsr_krylov_amg (dCSRmat *A, dvector *b, dvector *x,
  *                                      linear_itsolver_param *itparam, AMG_param *amgparam)
@@ -876,6 +1051,10 @@ INT linear_solver_dcsr_krylov_amg(dCSRmat *A,
     /* Local Variables */
     INT      status = SUCCESS;
     REAL     solver_start, solver_end, solver_duration;
+
+    // classical AMG has its own hierarchy and cycle
+    if ( amgparam->AMG_type == C_AMG )
+        return linear_solver_dcsr_krylov_rsamg(A, b, x, itparam, amgparam);
 
     get_time(&solver_start);
 
@@ -1426,7 +1605,7 @@ INT linear_solver_dcsr_krylov_famg_sum2(dCSRmat *A_frac,
     fmgl[0].M      = dcsr_create(m_Mdiv, n_Mdiv, nnz_Mdiv); dcsr_cp(Mdiv, &fmgl[0].M);
     fmgl[0].b      = dvec_create(m_Adiv);
     fmgl[0].x      = dvec_create(n_Adiv);
-    fmgl[0].Numeric = hazmath_factorize(Adivfrac, prtlvl); // LU factorization of Adiv^1+s/2 for direct solve
+    fmgl[0].Numeric = hazmath_factorize(Adivfrac, 0, prtlvl); // LU factorization of Adiv^1+s/2 for direct solve
 
     // initialize A, b, x for standard mgl[0]
     AMG_data *mgl  = amg_data_create(max_levels_amg);
@@ -2521,7 +2700,7 @@ INT linear_solver_bdcsr_krylov_block_2(block_dCSRmat *A,
         dcsr_cp(&A_tran, &A_diag[i]);
 
         if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block: \n", (long long )i);
-        LU_diag[i] = hazmath_factorize(&A_diag[i], prtlvl);
+        LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
 
         dcsr_free(&A_tran);
 
@@ -2728,7 +2907,7 @@ INT linear_solver_bdcsr_krylov_block_3(block_dCSRmat *A,
             dcsr_cp(&A_tran, &A_diag[i]);
 
             if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block:\n", (long long )i);
-            LU_diag[i] = hazmath_factorize(&A_diag[i], prtlvl);
+            LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
 
             dcsr_free(&A_tran);
 
@@ -2930,7 +3109,7 @@ INT linear_solver_bdcsr_krylov_block_4(block_dCSRmat *A,
             dcsr_cp(&A_tran, &A_diag[i]);
 
             if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block:\n", (long long )i);
-            LU_diag[i] = hazmath_factorize(&A_diag[i], prtlvl);
+            LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
 
             dcsr_free(&A_tran);
 
@@ -3132,7 +3311,7 @@ INT linear_solver_bdcsr_krylov_block_5(block_dCSRmat *A,
             dcsr_cp(&A_tran, &A_diag[i]);
 
             if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block:\n", (long long )i);
-            LU_diag[i] = hazmath_factorize(&A_diag[i], prtlvl);
+            LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
 
             dcsr_free(&A_tran);
 
@@ -3346,7 +3525,7 @@ INT linear_solver_bdcsr_krylov_block(block_dCSRmat *A,
     dcsr_cp(&A_tran, &A_diag[i]);
 
     if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block:\n", (long long )i);
-    LU_diag[i] = hazmath_factorize(&A_diag[i], prtlvl);
+    LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
 
     dcsr_free(&A_tran);
 
@@ -4716,7 +4895,7 @@ INT linear_solver_bdcsr_krylov_metric_amg(block_dCSRmat    *A,
         dcsr_trans(&schwarz_data.A, &A_tran);
         dcsr_cp(&A_tran, &schwarz_data.A);
         if ( prtlvl > PRINT_NONE ) printf("Factorization for the interface block:\n");
-        LU_data[0] = hazmath_factorize(&schwarz_data.A, prtlvl);
+        LU_data[0] = hazmath_factorize(&schwarz_data.A, 0, prtlvl);
         dcsr_free(&A_tran);
 	//#else
 	//        error_extlib(257, __FUNCTION__, "SuiteSparse");
@@ -5099,7 +5278,7 @@ INT linear_solver_bdcsr_krylov_metric_amg_minimal(block_dCSRmat *AA,
         dcsr_trans(&schwarz_data.A, &A_tran);
         dcsr_cp(&A_tran, &schwarz_data.A);
         if ( prtlvl > PRINT_NONE ) printf("Factorization for the interface block:\n");
-        LU_data[0] = hazmath_factorize(&schwarz_data.A, prtlvl);
+        LU_data[0] = hazmath_factorize(&schwarz_data.A, 0, prtlvl);
         dcsr_free(&A_tran);
     //#else
     //        error_extlib(257, __FUNCTION__, "SuiteSparse");
