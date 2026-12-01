@@ -11,7 +11,9 @@
  *        L. Zikatanov, Numer. Linear Algebra Appl. 10 (2003) 181--195).
  *        Coefficients and test problems: functions_eafe_conv_diff.h.
  *
- *  Usage: ./eafe_conv_diff.ex [dim] [levels] [problem] [b] [prec]
+ *  Usage: ./eafe_conv_diff.ex input/FILE.input
+ *         (keys dimension, eafe_levels, eafe_problem, eafe_b, eafe_prec)
+ *     or  ./eafe_conv_diff.ex [dim] [levels] [problem] [b] [prec]
  *         (defaults 2, 9, 1, 1e3, 4; n = 2^levels divisions per side;
  *         prec 4 = PREC_KXZ, 3 = PREC_MULTIGRAPH (Bank-Smith)).
  *         problem >= 11: test problems of Kim-Xu-Zikatanov 2003 (11-14)
@@ -39,16 +41,51 @@
 #define REFINEMENT_TYPE 11
 #endif
 /****************************************************************************/
+/* value of name{...} in an input file read by get_input(), or dflt */
+static REAL eafe_cfg_real(config_z* c, const char* name, REAL dflt) {
+  for (INT i = 0; i < c->num_fields; i++) {
+    field_z* f = &c->fields[i];
+    if (strcmp(f->name, name)) continue;
+    if (f->type == TYPE_INTEGER) return (REAL)f->value.int_val;
+    if (f->type == TYPE_DOUBLE) return f->value.dbl_val;
+  }
+  return dflt;
+}
+/****************************************************************************/
 int main(int argc, char* argv[]) {
   setvbuf(stdout, NULL, _IONBF, 0);
   // Overall CPU Timing
   clock_t clk_all_start = clock();
   //
-  INT dim = (argc > 1) ? atoi(argv[1]) : SPATIAL_DIMENSION;
-  INT ref_levels = (argc > 2) ? atoi(argv[2]) : REFINEMENT_LEVELS;
-  eafe_problem = (argc > 3) ? atoi(argv[3]) : 1;
-  eafe_b = (argc > 4) ? atof(argv[4]) : 1e3;
-  eafe_prec = (argc > 5 && atoi(argv[5]) == PREC_MULTIGRAPH) ? PREC_MULTIGRAPH : PREC_KXZ;
+  INT dim = SPATIAL_DIMENSION, ref_levels = REFINEMENT_LEVELS, prec = PREC_KXZ;
+  eafe_problem = 1;
+  eafe_b = 1e3;
+  if (argc > 1 && !isdigit((unsigned char)argv[1][0])) {
+    /* input file, e.g. input/kxz2003_A.input (format as in examples/amr_grids) */
+    FILE* fp = fopen(argv[1], "r");
+    if (fp == NULL) {
+      fprintf(stderr, "\n***ERROR: cannot open the input file %s\n", argv[1]);
+      return 1;
+    }
+    fclose(fp);
+    config_z config = get_input(argv[1]);
+    for (INT i = 0; i < config.num_fields; i++)
+      if (!strcmp(config.fields[i].name, "title") && config.fields[i].type == TYPE_STRING)
+        fprintf(stdout, "\n%s: %s\n", argv[1], config.fields[i].value.str_val);
+    dim = (INT)eafe_cfg_real(&config, "dimension", (REAL)dim);
+    ref_levels = (INT)eafe_cfg_real(&config, "eafe_levels", (REAL)ref_levels);
+    eafe_problem = (INT)eafe_cfg_real(&config, "eafe_problem", (REAL)eafe_problem);
+    eafe_b = eafe_cfg_real(&config, "eafe_b", eafe_b);
+    prec = (INT)eafe_cfg_real(&config, "eafe_prec", (REAL)prec);
+    free_config(&config);
+  } else {
+    if (argc > 1) dim = atoi(argv[1]);
+    if (argc > 2) ref_levels = atoi(argv[2]);
+    if (argc > 3) eafe_problem = atoi(argv[3]);
+    if (argc > 4) eafe_b = atof(argv[4]);
+    if (argc > 5) prec = atoi(argv[5]);
+  }
+  eafe_prec = (prec == PREC_MULTIGRAPH) ? PREC_MULTIGRAPH : PREC_KXZ;
   INT ref_type = REFINEMENT_TYPE; // >10 uniform refinement;
   //
   scomplex** sc_all = NULL, *sc = NULL;

@@ -41,9 +41,13 @@ Build the HAZmath library (from `examples/eafe_conv_diff`):
 then build and run the example:
 
     make
+    ./eafe_conv_diff.ex input/kxz2003_A.input
     ./eafe_conv_diff.ex [dim] [levels] [problem] [b] [prec]
 
-defaults `2 9 1 1e3 4`; the mesh has `2^levels` divisions per side;
+The input files in `input/` (one per test problem, format as in
+`examples/amr_grids/input`) set `dimension`, `eafe_levels`, `eafe_problem`,
+`eafe_b` and `eafe_prec`; the same values can be given on the command line,
+defaults `2 9 1 1e3 4`. The mesh has `2^levels` divisions per side;
 `prec`: `4` = KXZ, `3` = Bank-Smith multigraph.
 
 Problems (coefficients in `functions_eafe_conv_diff.h`; g = 0):
@@ -90,9 +94,14 @@ meshes, h = 2^-J (problem 31: 2^-level); from `output/kxz.output`.
 | [KXZ2004] 4.3 | | | 26 / 37 | 31 / 40 | 34 / 48 |
 | [KXZ2004] 4.4 | | | 18 / 27 | 21 / 26 | 22 / 29 |
 
-| problem | level 4 | level 5 | level 6 |
-|---|---|---|---|
-| 31 (cube) | 21 / 23 | 30 / 33 | 25 / 33 |
+| problem | level 4 | level 5 | level 6 | level 7 | level 8 |
+|---|---|---|---|---|---|
+| 31 (cube) | 21 / 23 | 30 / 33 | 25 / 33 | 17 / 23 | 14 / 18 |
+
+Levels 7 and 8 (2,146,689 and 16,974,593 unknowns; peak memory 2.6 GB and
+20.5 GB) are not in the loop above:
+
+    for L in 7 8; do echo "### problem=31 level=$L"; ./eafe_conv_diff.ex 3 $L 31 1e3 4 | grep KXZTAB; done >> output/kxz.output
 
 The coefficients of problems 11-24 agree with the Fortran code of H. Kim and
 L. Zikatanov used for [KXZ2003] and [KXZ2004]; the disk Omega_0 is

@@ -57,7 +57,7 @@ Examples:
 The output is one line per level: number of dofs (full BR system), ||u-u_h||,
 |u-u_h|_1, ||p-p_h|| (modulo constants when Gamma_N is empty),
 max_T |int_T div(u-u_h)|, GMRES iterations and CPU times.  Long runs: redirect
-to a log, e.g. `./stokes_br.ex mu=1e-6 2>/dev/null | tee output/run.log`.
+to a file, e.g. `./stokes_br.ex mu=1e-6 2>/dev/null | tee output/run.output`.
 
 ## Files
 
