@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" id="MathJax-script" async></script>
+    <title>Adaptive finite elements in HAZmath</title>
+    <style>
+      body { margin: 0; background: #fff; color: #222; }
+      #page { width: 1024px; max-width: 100%; line-height: 1.45; }
+      #page a:link    { color: #0000FF; }
+      #page a:visited { color: #00008B; }
+      #page a:hover   { color: #FF0000; }
+
+      /* Same blue banner as the home page. */
+      #page .banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 1024px;
+        max-width: 100%;
+        height: 72px;
+        margin: 0;
+        padding: 0 14px;
+        box-sizing: border-box;
+        background-color: rgb(0,0,153);
+        color: white;
+        font-size: 1.25em;
+        font-style: italic;
+      }
+      #page .banner a:link, #page .banner a:visited { color: white; text-decoration: none; font-size: 0.8em; font-style: normal; }
+      #page .banner a:hover { text-decoration: underline; }
+
+      #page hr {
+        clear: both;
+        height: 0;
+        border: none;
+        border-top: 2px solid #888;
+        margin: 14px 0 10px 0;
+      }
+      #page p  { margin: 6px 10px; }
+
+      /* Intro and the adaptive loop. */
+      #page .intro { margin-top: 12px; }
+      #page .loop {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        margin: 14px 10px;
+        font-variant: small-caps;
+        font-size: 1.05em;
+        letter-spacing: 0.04em;
+      }
+      #page .loop span {
+        padding: 4px 14px;
+        border: 1px solid rgb(0,0,153);
+        border-radius: 4px;
+        background: #f0f2fb;
+        color: rgb(0,0,153);
+      }
+      #page .loop b { color: #888; font-weight: normal; }
+      #page .facts { margin: 6px 10px 6px 30px; padding: 0; }
+      #page .facts li { margin: 3px 0; }
+
+      #page .toc { margin: 8px 10px; }
+
+      /* One block per example. */
+      #page section { margin: 18px 0 6px 0; }
+      #page h2 {
+        margin: 0 10px 8px 10px;
+        padding: 0 0 4px 10px;
+        border-left: 6px solid rgb(0,0,153);
+        font-size: 1.2em;
+        color: rgb(0,0,153);
+      }
+      #page .eq { margin: 4px 10px; }
+      #page .ref {
+        margin: 8px 10px;
+        padding: 6px 12px;
+        border-left: 3px solid #bbb;
+        background: #f7f7f7;
+        font-size: 0.95em;
+      }
+      #page figure { margin: 10px 10px 4px 10px; }
+      #page figure img {
+        display: block;
+        width: 100%;
+        border: 1px solid #ccc;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+      }
+      #page figcaption { margin-top: 4px; font-size: 0.9em; color: #555; text-align: center; }
+
+      /* Error and estimator tables. */
+      #page .bounds { margin: 12px 10px 4px 10px; }
+      #page .bounds h3 { margin: 0 0 6px 0; font-size: 1.0em; color: rgb(0,0,153); }
+      #page table.conv {
+        border-collapse: collapse;
+        margin: 6px auto;
+        font-variant-numeric: tabular-nums;
+        font-size: 0.95em;
+      }
+      #page table.conv th {
+        padding: 4px 10px;
+        background: rgb(0,0,153);
+        color: white;
+        font-weight: normal;
+        text-align: left;
+        white-space: nowrap;
+      }
+      #page table.conv td { padding: 4px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid #e3e3e3; }
+      #page table.conv tr:nth-child(even) td { background: #f5f6fb; }
+      #page table.conv tr.stage td { color: #777; font-size: 0.9em; }
+      #page table.conv tr.eff td { font-weight: bold; color: rgb(0,0,153); border-top: 2px solid rgb(0,0,153); border-bottom: none; background: #f0f2fb; }
+      #page .note { font-size: 0.9em; color: #555; }
+
+      #page .ack { font-size: 0.95em; color: #444; }
+      #page .footer { display: flex; justify-content: space-between; align-items: center; margin: 6px 10px 14px 10px; }
+      #page .footer p { margin: 0; }
+    </style>
+  </head>
+  <body>
+<div id="page">
+<p class="banner"><span>Adaptive finite elements in HAZmath</span> <a href="../">&larr; HAZmath</a></p>
+
+<p class="intro">The animations below show meshes produced by the adaptive loop in
+<a href="https://hazmathteam.github.io/hazmath/">HAZmath</a>:</p>
+<p class="loop"><span>solve</span><b>&rarr;</b><span>estimate</span><b>&rarr;</b><span>mark</span><b>&rarr;</b><span>refine</span></p>
+<ul class="facts">
+<li><strong>Domain:</strong> the Fichera domain \((-1,1)^3\) with the octant \((0,1)\times(-1,0)\times(0,1)\) removed.</li>
+<li><strong>Marking:</strong> D&ouml;rfler marking with \(\theta = 0.5\).</li>
+<li><strong>Refinement:</strong> newest vertex bisection as in L. Diening, L. Gehring, and J. Storn,
+<em>Adaptive mesh refinement for arbitrary initial triangulations</em>,
+Found. Comput. Math. (2025),
+<a href="https://doi.org/10.1007/s10208-025-09698-7">doi:10.1007/s10208-025-09698-7</a>,
+started from a geometry-aware vertex coloring of the initial mesh, chosen so that the first
+bisection edge is the longest edge in many initial simplices.</li>
+<li><strong>Frames:</strong> the left panel shows the whole domain and the right panel zooms near the
+re-entrant corner; the shade of grey shows the local mesh size (darker = finer).</li>
+</ul>
+<p class="toc">Examples: <a href="#laplace">Laplace equation</a> &middot; <a href="#curlcurl">Curl-curl equation</a> &middot; <a href="#lshape">Laplace equation on the L-shaped domain</a></p>
+
+<hr />
+<section id="laplace">
+<h2>Laplace equation</h2>
+<p>Linear (P1) finite elements for</p>
+<p class="eq">\[ -\Delta u = 1 \ \text{ in } \Omega, \qquad u = 0 \ \text{ on } \partial\Omega. \]</p>
+<p>The error estimator is the a posteriori estimator by preconditioning
+(local problems on vertex patches):</p>
+<p class="ref">Y. Li and L. Zikatanov,
+<em>A posteriori error estimates of finite element methods by preconditioning</em>,
+Comput. Math. Appl. 91 (2021), 192&ndash;201,
+<a href="https://doi.org/10.1016/j.camwa.2020.08.001">doi:10.1016/j.camwa.2020.08.001</a>.</p>
+<figure>
+<img src="fichera_laplace_adaptive.gif" alt="Adaptive refinement for the Laplace equation on the Fichera domain" />
+<figcaption>Adaptive meshes for the Laplace equation on the Fichera domain.</figcaption>
+</figure>
+<div class="bounds">
+<h3>Upper and lower bound</h3>
+<p>Error \(\mathrm{err} = \|\nabla(u-u_h)\|\) and estimator \(\eta\) on the adaptive meshes
+(\(N\) = number of degrees of freedom). The ratio \(\eta/\mathrm{err}\) stays between 1.04 and 1.20,
+and both \(\mathrm{err}\) and \(\eta\) decay like the optimal rate \(\sim N^{-1/3}\).</p>
+<table class="conv">
+<tr class="stage"><th>stage</th><td>0</td><td>2</td><td>4</td><td>6</td><td>8</td><td>10</td><td>12</td><td>14</td><td>16</td><td>18</td><td>20</td></tr>
+<tr><th>\(N\)</th><td>117</td><td>218</td><td>477</td><td>904</td><td>1,917</td><td>4,280</td><td>8,762</td><td>20,478</td><td>41,865</td><td>93,612</td><td>203,774</td></tr>
+<tr><th>err</th><td>0.348</td><td>0.281</td><td>0.225</td><td>0.188</td><td>0.142</td><td>0.111</td><td>0.0848</td><td>0.0656</td><td>0.0493</td><td>0.0377</td><td>0.0289</td></tr>
+<tr><th>\(\eta\)</th><td>0.361</td><td>0.309</td><td>0.245</td><td>0.203</td><td>0.158</td><td>0.125</td><td>0.0956</td><td>0.0749</td><td>0.0568</td><td>0.0438</td><td>0.0345</td></tr>
+<tr><th>\(N^{1/3}\eta\)</th><td>1.77</td><td>1.86</td><td>1.92</td><td>1.96</td><td>1.96</td><td>2.03</td><td>1.97</td><td>2.05</td><td>1.97</td><td>1.99</td><td>2.03</td></tr>
+<tr class="eff"><th>\(\eta/\mathrm{err}\)</th><td>1.04</td><td>1.10</td><td>1.09</td><td>1.08</td><td>1.11</td><td>1.13</td><td>1.13</td><td>1.14</td><td>1.15</td><td>1.16</td><td>1.20</td></tr>
+</table>
+<p class="note">The error is computed from
+\(\mathrm{err}^2 = (f,u) - (f,u_h)\), with \((f,u) \approx 0.39791\) extrapolated from the
+values \((f,u_h)\) on the adaptive meshes. The table stops at \(N = 203{,}774\).</p>
+</div>
+</section>
+
+<hr />
+<section id="curlcurl">
+<h2>Curl-curl equation</h2>
+<p>Lowest order N&eacute;d&eacute;lec edge elements for</p>
+<p class="eq">\[ \nabla\times\nabla\times u + u = f \ \text{ in } \Omega, \qquad f = (1,1,1), \qquad u\times n = 0 \ \text{ on } \partial\Omega. \]</p>
+<p>The error estimator is the robust residual estimator from:</p>
+<p class="ref">Y. Li and L. Zikatanov,
+<em>Nodal auxiliary a posteriori error estimates</em>,
+Math. Comp. 96 (2027), 47&ndash;75,
+<a href="https://doi.org/10.1090/mcom/4141">doi:10.1090/mcom/4141</a>.</p>
+<figure>
+<img src="fichera_curlcurl_adaptive.gif" alt="Adaptive refinement for the curl-curl equation on the Fichera domain" />
+<figcaption>Adaptive meshes for the curl-curl equation on the Fichera domain.</figcaption>
+</figure>
+<div class="bounds">
+<h3>Upper and lower bound</h3>
+<p>Error \(\mathrm{err}^2 = \|\nabla\times(u-u_h)\|^2 + \|u-u_h\|^2\) and estimator \(\eta\) on the
+adaptive meshes (\(N\) = number of degrees of freedom). The ratio \(\eta/\mathrm{err}\) stays
+between 7.97 and 8.61, and both \(\mathrm{err}\) and \(\eta\) decay like the optimal rate \(\sim N^{-1/3}\).</p>
+<table class="conv">
+<tr class="stage"><th>stage</th><td>0</td><td>2</td><td>4</td><td>6</td><td>8</td><td>10</td><td>12</td><td>14</td><td>16</td><td>18</td><td>19</td></tr>
+<tr><th>\(N\)</th><td>260</td><td>752</td><td>1,694</td><td>4,744</td><td>10,420</td><td>24,024</td><td>53,972</td><td>112,687</td><td>264,724</td><td>588,791</td><td>831,650</td></tr>
+<tr><th>err</th><td>0.537</td><td>0.431</td><td>0.327</td><td>0.255</td><td>0.188</td><td>0.151</td><td>0.116</td><td>0.0876</td><td>0.0683</td><td>0.0511</td><td>0.0445</td></tr>
+<tr><th>\(\eta\)</th><td>4.53</td><td>3.63</td><td>2.63</td><td>2.10</td><td>1.55</td><td>1.22</td><td>0.971</td><td>0.706</td><td>0.577</td><td>0.439</td><td>0.373</td></tr>
+<tr><th>\(N^{1/3}\eta\)</th><td>28.9</td><td>33.0</td><td>31.4</td><td>35.3</td><td>33.9</td><td>35.2</td><td>36.7</td><td>34.1</td><td>37.1</td><td>36.8</td><td>35.1</td></tr>
+<tr class="eff"><th>\(\eta/\mathrm{err}\)</th><td>8.44</td><td>8.41</td><td>8.06</td><td>8.25</td><td>8.22</td><td>8.10</td><td>8.35</td><td>8.06</td><td>8.46</td><td>8.61</td><td>8.39</td></tr>
+</table>
+<p class="note">The error is computed from
+\(\mathrm{err}^2 = (f,u) - (f,u_h)\), with \((f,u) \approx 1.9887\) extrapolated from the
+values \((f,u_h)\) on adaptive and uniformly refined meshes. The table stops at \(N = 831{,}650\).</p>
+</div>
+</section>
+
+<hr />
+<section id="lshape">
+<h2>Laplace equation on the L-shaped domain</h2>
+<p>Linear (P1) finite elements on the L-shaped domain \(\Omega = (-1,1)^2\setminus[0,1]^2\) for</p>
+<p class="eq">\[ -\Delta u = 0 \ \text{ in } \Omega, \qquad u = r^{2/3}\sin\left(\tfrac{2}{3}\left(\theta-\tfrac{\pi}{2}\right)\right) \ \text{ on } \partial\Omega, \]</p>
+<p>whose exact solution is \(u = r^{2/3}\sin\left(\tfrac{2}{3}\left(\theta-\tfrac{\pi}{2}\right)\right)\), singular at the
+re-entrant corner. The error estimator and the marking are as in the <a href="#laplace">Laplace example</a> above.</p>
+<figure>
+<img src="lshape_laplace_adaptive.gif" alt="Adaptive refinement for the Laplace equation on the L-shaped domain" />
+<figcaption>Adaptive meshes for the Laplace equation on the L-shaped domain, stages 0&ndash;20
+(right: zoom on \([-0.05,0.05]^2\)).</figcaption>
+</figure>
+<div class="bounds">
+<h3>Upper and lower bound</h3>
+<p>Error \(\mathrm{err} = \|\nabla(u-u_h)\|\) and estimator \(\eta\) on the adaptive meshes
+(\(N\) = number of degrees of freedom). The ratio \(\eta/\mathrm{err}\) stays between 1.22 and 1.44,
+and both \(\mathrm{err}\) and \(\eta\) decay like the optimal rate \(\sim N^{-1/2}\).</p>
+<table class="conv">
+<tr class="stage"><th>stage</th><td>0</td><td>3</td><td>6</td><td>9</td><td>12</td><td>15</td><td>18</td><td>21</td><td>24</td><td>27</td><td>30</td></tr>
+<tr><th>\(N\)</th><td>21</td><td>31</td><td>69</td><td>171</td><td>407</td><td>1,028</td><td>2,504</td><td>5,962</td><td>14,014</td><td>32,415</td><td>74,982</td></tr>
+<tr><th>err</th><td>0.291</td><td>0.190</td><td>0.116</td><td>0.0726</td><td>0.0448</td><td>0.0276</td><td>0.0174</td><td>0.0111</td><td>0.00718</td><td>0.00469</td><td>0.00307</td></tr>
+<tr><th>\(\eta\)</th><td>0.356</td><td>0.250</td><td>0.155</td><td>0.0996</td><td>0.0623</td><td>0.0389</td><td>0.0247</td><td>0.0158</td><td>0.0103</td><td>0.00673</td><td>0.00442</td></tr>
+<tr><th>\(N^{1/2}\eta\)</th><td>1.63</td><td>1.39</td><td>1.29</td><td>1.30</td><td>1.26</td><td>1.25</td><td>1.24</td><td>1.22</td><td>1.22</td><td>1.21</td><td>1.21</td></tr>
+<tr class="eff"><th>\(\eta/\mathrm{err}\)</th><td>1.22</td><td>1.32</td><td>1.33</td><td>1.37</td><td>1.39</td><td>1.41</td><td>1.42</td><td>1.43</td><td>1.43</td><td>1.44</td><td>1.44</td></tr>
+</table>
+<p class="note">The error is computed from the exact solution. The boundary data are not zero, and
+\(u_h\) takes the nodal values of \(u\) on \(\partial\Omega\). The table stops at \(N = 74{,}982\).</p>
+</div>
+</section>
+
+<hr />
+<p class="ack"><strong>Acknowledgement.</strong> The example drivers, the computations,
+and the animations on this page were prepared with the help of
+Claude Opus 5.5 (Anthropic).</p>
+<hr />
+<div class="footer">
+<p><a href="../">[HAZmath]</a></p>
+<p><em>&copy; Ludmil Zikatanov (1997--present)</em></p>
+</div>
+</div>
+  </body>
+</html>

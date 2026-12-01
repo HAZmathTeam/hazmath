@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" id="MathJax-script" async></script>
+    <title>Graph matching multigrid for convection-diffusion in HAZmath</title>
+    <style>
+      body { margin: 0; background: #fff; color: #222; }
+      #page { width: 1024px; max-width: 100%; line-height: 1.45; }
+      #page a:link    { color: #0000FF; }
+      #page a:visited { color: #00008B; }
+      #page a:hover   { color: #FF0000; }
+
+      /* Same blue banner as the home page. */
+      #page .banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 1024px;
+        max-width: 100%;
+        height: 72px;
+        margin: 0;
+        padding: 0 14px;
+        box-sizing: border-box;
+        background-color: rgb(0,0,153);
+        color: white;
+        font-size: 1.25em;
+        font-style: italic;
+      }
+      #page .banner a:link, #page .banner a:visited { color: white; text-decoration: none; font-size: 0.8em; font-style: normal; }
+      #page .banner a:hover { text-decoration: underline; }
+
+      #page hr {
+        clear: both;
+        height: 0;
+        border: none;
+        border-top: 2px solid #888;
+        margin: 14px 0 10px 0;
+      }
+      #page p  { margin: 6px 10px; }
+
+      #page .intro { margin-top: 12px; }
+      #page .loop {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin: 14px 10px;
+        font-variant: small-caps;
+        font-size: 1.05em;
+        letter-spacing: 0.04em;
+      }
+      #page .loop span {
+        padding: 4px 14px;
+        border: 1px solid rgb(0,0,153);
+        border-radius: 4px;
+        background: #f0f2fb;
+        color: rgb(0,0,153);
+      }
+      #page .loop b { color: #888; font-weight: normal; }
+      #page .facts { margin: 6px 10px 6px 30px; padding: 0; }
+      #page .facts li { margin: 3px 0; }
+
+      #page .toc { margin: 8px 10px; }
+
+      #page section { margin: 18px 0 6px 0; }
+      #page h2 {
+        margin: 0 10px 8px 10px;
+        padding: 0 0 4px 10px;
+        border-left: 6px solid rgb(0,0,153);
+        font-size: 1.2em;
+        color: rgb(0,0,153);
+      }
+      #page .eq { margin: 4px 10px; }
+      #page .ref {
+        margin: 8px 10px;
+        padding: 6px 12px;
+        border-left: 3px solid #bbb;
+        background: #f7f7f7;
+        font-size: 0.95em;
+      }
+      #page figure { margin: 10px 10px 4px 10px; }
+      #page figure img {
+        display: block;
+        width: 100%;
+        border: 1px solid #ccc;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+      }
+      #page figcaption { margin-top: 4px; font-size: 0.9em; color: #555; text-align: center; }
+
+      /* Two figures per row. */
+      #page .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px 0;
+      }
+      #page .grid figure img { width: 100%; }
+      #page figure.single { width: 60%; margin-left: auto; margin-right: auto; }
+      @media (max-width: 700px) {
+        #page .grid { grid-template-columns: 1fr; }
+        #page figure.single { width: auto; }
+      }
+      #page .note { font-size: 0.9em; color: #555; }
+
+      #page .ack { font-size: 0.95em; color: #444; }
+      #page .footer { display: flex; justify-content: space-between; align-items: center; margin: 6px 10px 14px 10px; }
+      #page .footer p { margin: 0; }
+    </style>
+  </head>
+  <body>
+<div id="page">
+<p class="banner"><span>Graph matching multigrid for convection&ndash;diffusion in HAZmath</span> <a href="../">&larr; HAZmath</a></p>
+
+<p class="intro">The convection&ndash;diffusion equation</p>
+<p class="eq">\[ -\nabla\cdot\left(\alpha\nabla u + \beta u\right) = f \ \text{ in } \Omega, \qquad u = g \ \text{ on } \partial\Omega, \]</p>
+<p>is discretized by the edge-averaged finite element (EAFE) scheme <a href="#XZ1999">[XZ1999]</a>,
+whose stiffness matrix is an M-matrix for any \(\alpha>0\) and \(\beta\) whenever the stiffness matrix
+of the Laplacian is one (in 2D, on Delaunay meshes). The linear systems are solved by GMRES
+preconditioned with the multigrid method based on graph matching <a href="#KXZ2003">[KXZ2003]</a>, implemented in
+<a href="https://hazmathteam.github.io/hazmath/">HAZmath</a> (<code>src/solver/haz_kxz.c</code>;
+driver <code>examples/eafe_conv_diff</code>). One cycle:</p>
+<p class="loop"><span>order</span><b>&rarr;</b><span>smooth</span><b>&rarr;</b><span>restrict</span><b>&rarr;</b><span>coarse solve (twice)</span><b>&rarr;</b><span>prolong</span><b>&rarr;</b><span>smooth</span></p>
+<ul class="facts">
+<li><strong>Coarsening:</strong> a matching of the graph of the matrix (the heaviest edge,
+\(a_{kj}^2/|a_{kk}a_{jj}|\)); a vertex left unmatched joins the pair of its strongest neighbor,
+so the number of unknowns at least halves on every level.</li>
+<li><strong>Coarse matrices:</strong> \(A_{k+1}=P_k^TA_kP_k\) with piecewise constant \(P_k\);
+\(A_{k+1}\) is an M-matrix when \(A_k\) is.</li>
+<li><strong>Smoother:</strong> one forward Gauss&ndash;Seidel sweep in the order of the strongly connected
+components (Tarjan's algorithm) of the graph in which each pair \(a_{ij},a_{ji}\) keeps only the
+larger entry; for a flow without closed streamlines this follows the flow.</li>
+<li><strong>Cycle:</strong> W-cycle, coarsening until the matrix is diagonal. No parameters.</li>
+</ul>
+<p class="toc">Contents: <a href="#histories">Convergence histories</a> &middot;
+<a href="#coarsening">Coarsening</a> &middot; <a href="#ordering">Ordering</a> &middot;
+<a href="#problems">Test problems</a> &middot; <a href="#references">References</a></p>
+
+<hr />
+<section id="histories">
+<h2>Convergence histories</h2>
+<p>Relative residual \(\|r_k\|/\|b\|\) of GMRES preconditioned with one W-cycle, from \(u=0\) to
+\(10^{-8}\), on uniform grids with \(h=2^{-J}\) (one line per grid; the finest grid is blue). The test problems are
+those of <a href="#KXZ2003">[KXZ2003]</a> and <a href="#KXZ2004">[KXZ2004]</a> and a rotating flow on
+the unit cube; see <a href="#problems">Test problems</a>.</p>
+<figure>
+<img src="kxz_histories.gif" alt="Convergence histories of GMRES with the graph matching multigrid" />
+<figcaption>Iterations to \(10^{-8}\): [KXZ2003] case A 3&ndash;13, case D 16&ndash;24;
+[KXZ2004] Example 4.1 13&ndash;38, Example 4.4 14&ndash;27; rotating flow on the unit cube, levels
+4&ndash;8 (up to 16,974,593 unknowns), 18&ndash;38.</figcaption>
+</figure>
+<p class="note">For all eight test problems of <a href="#KXZ2003">[KXZ2003]</a> and
+<a href="#KXZ2004">[KXZ2004]</a>, with \(J\le 10\) (up to 1,050,625 unknowns), and for the rotating flow
+on the cube (up to 16,974,593 unknowns), GMRES with this preconditioner reaches \(10^{-6}\) in at most 34
+iterations; the runs are described in <code>examples/eafe_conv_diff/README.md</code> of HAZmath.</p>
+</section>
+
+<hr />
+<section id="coarsening">
+<h2>Coarsening</h2>
+<p>The hierarchy for the rotating flow \(\beta=-10^3\,(-(y-\tfrac12),\,x-\tfrac12)\), \(\alpha=1\), on a
+\(16\times16\) grid. The frames alternate between the graph of \(A_k\) and the matching on it (edges
+inside an aggregate drawn thick); the vertices of \(A_{k+1}\) are placed at the centers of their
+aggregates. On the first level the matched edges are the strongest couplings, which run along the
+flow; the Dirichlet vertices (grey) are not coarsened.</p>
+<figure class="single">
+<img src="kxz_coarsening.gif" alt="Graphs and matchings of the graph matching multigrid, level by level" />
+<figcaption>Number of vertices: 225 &rarr; 112 &rarr; 55 &rarr; 27 &rarr; 13 &rarr; 6 &rarr; 3 &rarr; 1.</figcaption>
+</figure>
+</section>
+
+<hr />
+<section id="ordering">
+<h2>Ordering</h2>
+<p>The arrows are the arcs kept for the ordering; Gauss&ndash;Seidel visits the vertices in the direction
+of the arrows. For a constant flow every strongly connected component is a single vertex and the
+sweep is exact for pure transport. For the rotating flow the closed streamlines join the interior
+into one component, which the multigrid cycle has to handle; this is why rotating flows take more
+iterations.</p>
+<figure>
+<img src="kxz_ordering.png" alt="Ordering for a constant and a rotating flow" />
+<figcaption>Left: constant flow at \(30^\circ\), 289 components of one vertex. Right: rotating flow,
+one component with the 225 interior vertices (orange).</figcaption>
+</figure>
+</section>
+
+<hr />
+<section id="problems">
+<h2>Test problems</h2>
+<p>All on the unit square or the unit cube, with \(g=0\); \(\Omega_0\) is the disk of radius \(1/3\)
+centered at \((\tfrac12,\tfrac12)\).</p>
+<ul class="facts">
+<li><strong><a href="#KXZ2003">[KXZ2003]</a>:</strong> \(\beta=(2-2xy,\ 5e^y\cos 3\pi x)\),
+\(f=10(x-\cos 2\pi y)\); case A: \(\alpha=10^{-3}\); B: \(\alpha=10^{-6}\);
+C: \(\alpha=10^{-3}\) in \(\Omega_0\), \(10^{-6}\) outside; D: \(\alpha=1\) in \(\Omega_0\), \(10^{-6}\) outside.</li>
+<li><strong><a href="#KXZ2004">[KXZ2004]</a>,</strong> \(f=1\): Examples 4.1 and 4.2,
+\(\beta=(4x^2-y^2-4y,\ 10(2x-y)\sin 8(x-y))\) with \(\alpha=10^{-2}\) and \(10^{-3}\);
+Example 4.3, \(\alpha=1\) for \(x\le\tfrac12\), \(10^{-1}\) for \(x>\tfrac12\),
+\(\beta=(-10(x^2-y),\ 50\cos 5\pi xy)\) in \(\Omega_0\), \((-400y,\,-7x)\) outside;
+Example 4.4, \(\alpha=1\), \(\beta=((x^2-2y)y^2,\ 1000(e^x+2y))\) in \(\Omega_0\),
+\((2000\cos 2\pi xy,\ 2x\sin 8(x-y))\) outside.</li>
+<li><strong>Rotating flow</strong> on the unit square and on the unit cube: \(\alpha=1\), \(f=1\),
+\(\beta=-10^3\,(-(y-\tfrac12),\,x-\tfrac12,\,0)\).</li>
+</ul>
+</section>
+
+<hr />
+<section id="references">
+<h2>References</h2>
+<p class="ref" id="XZ1999">[XZ1999] J. Xu and L. Zikatanov,
+<em>A monotone finite element scheme for convection-diffusion equations</em>,
+Math. Comp. 68 (1999), 1429&ndash;1446,
+<a href="https://doi.org/10.1090/S0025-5718-99-01148-5">doi:10.1090/S0025-5718-99-01148-5</a>.</p>
+<p class="ref" id="KXZ2003">[KXZ2003] H. Kim, J. Xu and L. Zikatanov,
+<em>A multigrid method based on graph matching for convection-diffusion equations</em>,
+Numer. Linear Algebra Appl. 10 (2003), 181&ndash;195,
+<a href="https://doi.org/10.1002/nla.317">doi:10.1002/nla.317</a>.</p>
+<p class="ref" id="KXZ2004">[KXZ2004] H. Kim, J. Xu and L. Zikatanov,
+<em>Uniformly convergent multigrid methods for convection-diffusion problems without any constraint
+on coarse grids</em>, Adv. Comput. Math. 20 (2004), 385&ndash;399,
+<a href="https://doi.org/10.1023/A:1027378015262">doi:10.1023/A:1027378015262</a>.</p>
+<p class="ref">R. Tarjan, <em>Depth-first search and linear graph algorithms</em>,
+SIAM J. Comput. 1 (1972), 146&ndash;160,
+<a href="https://doi.org/10.1137/0201010">doi:10.1137/0201010</a>.</p>
+</section>
+
+<hr />
+<p class="ack"><strong>Acknowledgement.</strong> The solver, the example driver, the computations,
+and the figures on this page were prepared with the help of
+Claude Opus 5.5 (Anthropic).</p>
+<hr />
+<div class="footer">
+<p><a href="../">[HAZmath]</a></p>
+<p><em>&copy; Ludmil Zikatanov (1997--present)</em></p>
+</div>
+</div>
+  </body>
+</html>
