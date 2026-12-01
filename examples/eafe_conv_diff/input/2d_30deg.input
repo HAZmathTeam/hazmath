@@ -1,0 +1,10 @@
+%----------------------------------------------%
+% EAFE convection-diffusion: -div(alpha grad u + beta u) = f, u = 0 on the
+% boundary of the unit square/cube; coefficients in functions_eafe_conv_diff.h
+%----------------------------------------------%
+title{constant flow at 30 degrees, alpha = 1, f = 1}
+dimension{2}          % spatial dimension
+eafe_levels{9}        % 2^levels divisions per side (uniform mesh)
+eafe_problem{1}       % test problem (see README.md)
+eafe_b{1e3}           % |beta| for problems 1, 2, 3, 31 (not used by 11-24)
+eafe_prec{4}          % 4: KXZ graph matching multigrid | 3: Bank-Smith multigraph
