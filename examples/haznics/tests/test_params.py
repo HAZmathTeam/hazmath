@@ -1,64 +1,82 @@
-from haznics import *
+"""
+\file examples/haznics/tests/test_params.py
+haznicsx (nanobind) version: the parameters are haznicsx.AMGParam. The SWIG
+module's input_param has no haznicsx counterpart; the AMG entries of
+input.dat are read with haznics_input.py.
 
-print("Input parameters with constructor that sets default by calling init function")
-in_param = input_param()
+Run from this directory:
+    python3 test_params.py
+"""
+import haznicsx
+from haznicsx import AMGParam
 
-print("in_param type", in_param)
-print("in_param dir", dir(in_param))
-print("in_param vars", vars(in_param))
+from haznics_input import amg_param_from_input, read_input
 
-print(20*"-")
-print("Default parameters created when just constructing the struct from Python, printing just a few")
-print(in_param.inifile)
-print(len(in_param.inifile))
-print(in_param.FE_type)
-print(in_param.AMG_smoother)
-print(in_param.linear_itsolver_type)
-print(20*"-")
 
-print("Input parameters with constructor that sets default from input file")
-in_param2 = input_param("input.dat")
+def print_param(param):
+    for field in AMGParam.fields:
+        print(f"  {field:20s} = {getattr(param, field)}")
 
-print(20*"-")
-print("Default parameters created when just constructing the struct from Python, printing just a few:")
-print(in_param2.inifile)
-print(len(in_param2.inifile))
-print(in_param2.FE_type)
-print(in_param2.AMG_smoother)
-print(in_param2.linear_itsolver_type)
-print(20*"-")
 
-print("Setting the init file parameter in Python ")
-in_param.inifile = "input.dat"
-print(in_param.inifile)
-print(20*"-")
-
-print(20*"-")
-print("Setting input parameters via a dict")
-d = {"print_level" : 1, "gridfile" : "mesh", "nquad" : 4, "trouble" : 3, "AMG_maxit" : 12  }
-param_input_set_dict(d, in_param)
-
-print("Checking some input parameters: ")
-print(in_param.nquad)
-print(in_param.gridfile)
-print(in_param.trouble)
-
-print("AMG params with constructor that sets default by calling init function")
-amgparam = AMG_param()
+print("AMG params with constructor that sets the HAZmath defaults")
+amgparam = AMGParam()
+print("amgparam type", type(amgparam))
+print("amgparam fields", AMGParam.fields)
 print(20*"-")
 print("AMG param after init: ")
-param_amg_print(amgparam)
+print_param(amgparam)
 print(20*"-")
 
-print("Setting AMG parameters from input parameters")
-param_amg_set(amgparam, in_param)
-print(20*"-")
-print("AMG_param is able to read from in_param even though I have added the variable \"trouble\"  ")
-param_amg_print(amgparam)
+print("Setting AMG parameters via a dict")
+d = {"print_level": 1, "maxit": 12, "cycle_type": haznicsx.V_CYCLE,
+     "strong_coupled": 0.1}
+amgparam2 = AMGParam.from_dict(d)
+print("Checking some AMG parameters: ")
+print(amgparam2.print_level, amgparam2.maxit, amgparam2.cycle_type, amgparam2.strong_coupled)
+assert (amgparam2.print_level, amgparam2.maxit) == (1, 12)
+assert amgparam2.cycle_type == haznicsx.V_CYCLE
+assert amgparam2.strong_coupled == 0.1
 print(20*"-")
 
-print(" Testing input of wrong type, AMG_maxit is now float" )
-print(" !!! This should raise a TypeError with \'AMG_maxit\' !!! ")
-d = {"print_level" : 1, "gridfile" : "mesh", "nquad" : 4, "trouble" : 3, "AMG_maxit" : 12.0  }
-param_input_set_dict(d, in_param)
+print("Setting a parameter as an attribute")
+amgparam.max_levels = 20
+print(amgparam.max_levels)
+assert amgparam.max_levels == 20
+print(20*"-")
 
+print("Setting AMG parameters from input.dat")
+entries = read_input("input.dat")
+print("gridfile in input.dat:", entries["gridfile"])
+amgparam3 = amg_param_from_input(entries)
+print(20*"-")
+print("AMG param from input.dat: ")
+print_param(amgparam3)
+assert amgparam3.AMG_type == haznicsx.UA_AMG
+assert amgparam3.cycle_type == haznicsx.W_CYCLE
+assert amgparam3.max_levels == 20
+assert amgparam3.maxit == 2
+assert amgparam3.smoother == haznicsx.SMOOTHER_GS
+assert amgparam3.relaxation == 1.2
+assert amgparam3.coarse_solver == haznicsx.SOLVER_UMFPACK
+assert amgparam3.strong_coupled == -0.05
+print(20*"-")
+
+print(" Testing input of wrong type, maxit is now float")
+print(" !!! This should raise a TypeError !!! ")
+try:
+    AMGParam.from_dict({"print_level": 1, "maxit": 12.0})
+except TypeError as err:
+    print(" TypeError:", str(err).splitlines()[0])
+else:
+    raise RuntimeError("maxit = 12.0 was accepted")
+
+print(" Testing an unknown parameter name")
+print(" !!! This should raise an AttributeError !!! ")
+try:
+    AMGParam.from_dict({"trouble": 3})
+except AttributeError as err:
+    print(" AttributeError:", err)
+else:
+    raise RuntimeError("trouble = 3 was accepted")
+
+del amgparam, amgparam2, amgparam3

@@ -2,6 +2,7 @@
 \file examples/haznics/mixedpoisson.py
 Created by Ana Budisa on 2021-08-30.
 Example copyright by bitbucket.org/fenics-apps/cbc.block.
+dolfinx + haznicsx (nanobind) version.
 
 We solve
 
@@ -25,110 +26,160 @@ and BB^ approximates the inverse of the block operator
        | 0   L |
 
 where L is the Laplace operator. Since the DG(0) approximation of L is zero, we
-calculate it instead as L = C*B. For A, an ML multilevel preconditioner is used:
+calculate it instead as L = C*B. For A, the HAZmath UA-AMG is used:
 
-  A^ = ML(A)
+  A^ = AMG(A)
 
-For L, we create a composite operator so that
+For L, we use an inner iterative solver:
 
-  x = L*v ==> w = B*v; x = C*w,
+  L^ = Richardson(L, scale=omega, iter=40),
 
-so we use an inner iterative solver:
+with omega = 1/|L|_inf. In cbc.block the scale was 0.5; with the dolfinx BDM
+basis (integral moment degrees of freedom) the largest eigenvalue of L is
+about 6, and Richardson converges only for omega < 2/lambda_max. Since L is
+symmetric, lambda_max <= |L|_inf (Gershgorin).
 
-  L^ = Richardson(L, precond=0.5, iter=40).
+The block preconditioner is PETSc PCFIELDSPLIT (additive) on the nest
+matrices; the outer solver is PETSc MINRES.
+
+Run with the python that has dolfinx, petsc4py and haznicsx:
+    python3 mixedpoisson.py
 """
-from __future__ import division
-from __future__ import print_function
+import numpy as np
+from mpi4py import MPI
+from petsc4py import PETSc
+import ufl
+from dolfinx import mesh, fem
+from dolfinx.fem.petsc import (apply_lifting, assemble_matrix, assemble_vector,
+                               set_bc)
 
-from block import *
-from block.iterative import MinRes, Richardson
-from block.algebraic.hazmath import AMG
-from dolfin import *
+import haznicsx
 
 # Create mesh
-mesh = UnitSquareMesh(32, 32)
+msh = mesh.create_unit_square(MPI.COMM_WORLD, 32, 32)
 
 # Define function spaces
-BDM = FunctionSpace(mesh, "BDM", 1)
-DG = FunctionSpace(mesh, "DG", 0)
+BDM = fem.functionspace(msh, ("BDM", 1))
+DG = fem.functionspace(msh, ("DG", 0))
 
 # Define trial and test functions
-tau, sigma = TestFunction(BDM), TrialFunction(BDM)
-v, u = TestFunction(DG),  TrialFunction(DG)
+tau, sigma = ufl.TestFunction(BDM), ufl.TrialFunction(BDM)
+v, u = ufl.TestFunction(DG), ufl.TrialFunction(DG)
 
-
-# Define essential boundary
-def boundary(x):
-    return near(x[1], 0.0) or near(x[1], 1.0)
-
-
-# Define function G such that G \cdot n = g
-class BoundarySource(UserExpression):
-    def __init__(self, mesh):
-        super().__init__(self)
-        self.mesh = mesh
-
-    def eval_cell(self, values, x, ufc_cell):
-        cell = Cell(self.mesh, ufc_cell.index)
-        n = cell.normal(ufc_cell.local_facet)
-        g = sin(5*x[0])
-        values[0] = g*n[0]
-        values[1] = g*n[1]
-
-    def value_shape(self):
-        return (2,)
-
-
-G = BoundarySource(mesh)
-
-# Define the blockwise boundary conditions -- a Dirichlet condition on the
-# first block, and no conditions on the second block.
-bcs_BDM = [DirichletBC(BDM, G, boundary)]
-bcs = block_bc([bcs_BDM, None], True)
+# Essential boundary y = 0 and y = 1, where sigma.n = g = sin(5x).
+# The outward normal is (0, -1) on y = 0 and (0, 1) on y = 1, so
+# G = (0, (2y - 1) sin(5x)) has G.n = g on both.
+fdim = msh.topology.dim - 1
+facets = mesh.locate_entities_boundary(
+    msh, fdim, lambda x: np.isclose(x[1], 0.0) | np.isclose(x[1], 1.0))
+G = fem.Function(BDM)
+G.interpolate(lambda x: np.vstack((np.zeros_like(x[0]),
+                                   (2.0*x[1] - 1.0)*np.sin(5.0*x[0]))))
+bcs = [fem.dirichletbc(G, fem.locate_dofs_topological(BDM, fdim, facets))]
 
 # Define source function
-f = Expression("10*exp(-(pow(x[0] - 0.5, 2) + pow(x[1] - 0.5, 2)) / 0.02)", degree=4)
+x = ufl.SpatialCoordinate(msh)
+f = 10.0*ufl.exp(-((x[0] - 0.5)**2 + (x[1] - 0.5)**2) / 0.02)
 
 # Define variational forms
-a11 = dot(sigma, tau) * dx
-a12 = div(tau) * u * dx
-a21 = div(sigma) * v *dx
-L2  = - f * v * dx
+a11 = ufl.dot(sigma, tau) * ufl.dx
+a12 = ufl.div(tau) * u * ufl.dx
+a21 = ufl.div(sigma) * v * ufl.dx
+L1 = ufl.dot(fem.Constant(msh, np.zeros(2)), tau) * ufl.dx
+L2 = - f * v * ufl.dx
 
-AA = block_assemble([[a11, a12],
-                     [a21,  0 ]])
+a = fem.form([[a11, a12],
+              [a21, None]])
+L = fem.form([L1, L2])
 
-bb = block_assemble([0, L2])
-
-bcs.apply(AA).apply(bb)
+# Assemble the nest matrix and vector; the boundary conditions are applied
+# symmetrically (rows and columns of the constrained dofs)
+AA = assemble_matrix(a, bcs=bcs, kind="nest")
+AA.assemble()
+bb = assemble_vector(L, kind="nest")
+apply_lifting(bb, a, bcs=fem.bcs_by_block(fem.extract_function_spaces(a, 1), bcs))
+for b_sub in bb.getNestSubVecs():
+    b_sub.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+set_bc(bb, fem.bcs_by_block(fem.extract_function_spaces(L), bcs))
 
 # Extract the individual submatrices
-[[A, B],
- [C, _]] = AA
+A = AA.getNestSubMatrix(0, 0)
+B = AA.getNestSubMatrix(0, 1)
+C = AA.getNestSubMatrix(1, 0)
 
-# Use multilevel preconditioner from hazmath (UA-AMG) for A
-Ap = AMG(A,parameters={"max_levels":10,"print_level":0,"coarse_solver":32})
-
-# Create an approximate inverse of L=C*B using inner Richardson iterations
-L = C*B
-Lp = Richardson(L, precond=0.5, iter=40, name='L^')
-
-# Define the block preconditioner
-AAp = block_mat([[Ap, 0],
-                 [0,  Lp]])
+# L = C*B (sparse product) and the block diagonal preconditioning matrix
+Lmat = C.matMult(B)
+PP = PETSc.Mat().createNest([[A, None], [None, Lmat]], comm=msh.comm)
+PP.assemble()
 
 # Use MinRes as outer solver
-AAinv = MinRes(AA, precond=AAp, show=2, name='AA^')
+ksp = PETSc.KSP().create(msh.comm)
+ksp.setOperators(AA, PP)
+ksp.setType("minres")
+ksp.setTolerances(rtol=1e-8, max_it=500)
+ksp.setMonitor(lambda ksp, it, rnorm: print(f"  MinRes iter {it:3d}  |r| = {rnorm:.3e}"))
+
+# Define the block preconditioner
+pc = ksp.getPC()
+pc.setType("fieldsplit")
+pc.setFieldSplitType(PETSc.PC.CompositeType.ADDITIVE)
+is_sigma, is_u = PP.getNestISs()[0]
+pc.setFieldSplitIS(("sigma", is_sigma), ("u", is_u))
+pc.setUp()
+ksp_sigma, ksp_u = pc.getFieldSplitSubKSP()
+
+# hazmath UA-AMG for A
+ksp_sigma.setType("preonly")
+pc_sigma = ksp_sigma.getPC()
+pc_sigma.setType("python")
+amg_param = haznicsx.AMGParam.from_dict({"max_levels": 10, "print_level": 0,
+                                         "coarse_solver": haznicsx.SOLVER_UMFPACK})
+pc_sigma.setPythonContext(haznicsx.HazmathAMG(amg_param))
+
+# an approximate inverse of L = C*B: 40 Richardson iterations with
+# scale 1/|L|_inf
+omega = 1.0 / Lmat.norm(PETSc.NormType.INFINITY)
+ksp_u.setType("richardson")
+PETSc.Options()[ksp_u.getOptionsPrefix() + "ksp_richardson_scale"] = omega
+ksp_u.setFromOptions()
+ksp_u.setTolerances(rtol=0.0, atol=0.0, max_it=40)
+ksp_u.setNormType(PETSc.KSP.NormType.NONE)
+ksp_u.getPC().setType("none")
 
 # =====================
 # Solve the system
-Sigma, U = AAinv * bb
+xx = bb.duplicate()
+ksp.solve(bb, xx)
 # =====================
+print("MinRes: iterations =", ksp.getIterationNumber(),
+      " reason =", ksp.getConvergedReason())
 
-# Check that the norms of solutions are as expected
-print(('norm Sigma:', Sigma.norm('l2')))
-print(('norm U    :', U.norm('l2')))
+Sigma, U = xx.getNestSubVecs()
 
-if abs(1.213-Sigma.norm('l2')) > 1e-3 or abs(6.716-U.norm('l2')) > 1e-3:
-    raise RuntimeError("Wrong value in norms -- please check!")
+print(('norm Sigma:', Sigma.norm()))
+print(('norm U    :', U.norm()))
 
+# Check against a sparse direct solve of the same system. (The norms from
+# legacy dolfin, 1.213 and 6.716, are not comparable for Sigma: dolfinx's BDM
+# degrees of freedom are integral moments, not point values.)
+AA_aij = AA.convert("aij")
+lu = PETSc.KSP().create(msh.comm)
+lu.setOperators(AA_aij)
+lu.setType("preonly")
+lu.getPC().setType("lu")
+lu.getPC().setFactorSolverType("mumps")
+x_lu = AA_aij.createVecRight()
+b_flat = AA_aij.createVecLeft()
+b_flat.setArray(np.concatenate([b_sub.getArray() for b_sub in bb.getNestSubVecs()]))
+lu.solve(b_flat, x_lu)
+x_flat = np.concatenate([x_sub.getArray() for x_sub in xx.getNestSubVecs()])
+err = np.linalg.norm(x_flat - x_lu.getArray()) / np.linalg.norm(x_lu.getArray())
+print("relative difference from the direct solution:", err)
+if err > 1e-5:
+    raise RuntimeError("Wrong solution -- please check!")
+
+# free the PETSc objects (and the HAZmath preconditioner) before exit
+for obj in (pc_sigma, ksp_sigma, ksp_u, pc, ksp, PP, Lmat, AA, bb, xx,
+            lu, AA_aij, x_lu, b_flat):
+    obj.destroy()
+del amg_param

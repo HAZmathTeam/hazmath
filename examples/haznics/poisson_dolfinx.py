@@ -1,18 +1,19 @@
 """
 \file examples/haznics/poisson_dolfinx.py
-dolfinx version of examples/haznics/poisson.py (no cbc.block needed).
+dolfinx version of examples/haznics/poisson.py with an explicit PETSc KSP
+(no LinearProblem, no options database).
 
 We solve
 
     u - div(grad(u)) = f
 
 on the unit cube with natural boundary conditions. The preconditioner
-is hazmath AMG, applied through a PETSc python PC.
+is hazmath AMG, attached to the PETSc PC as a haznicsx.HazmathAMG context.
 Outer solver is PETSc Conjugate Gradients.
 
 Serial only: hazmath gets the whole matrix in CSR format.
-Run with the python that matches the system petsc4py/dolfinx, e.g.
-    PYTHONPATH=../../swig_files /usr/bin/python3 poisson_dolfinx.py
+Run with the python that has dolfinx, petsc4py and haznicsx:
+    python3 poisson_dolfinx.py
 """
 import numpy as np
 from mpi4py import MPI
@@ -20,7 +21,8 @@ from petsc4py import PETSc
 import ufl
 from dolfinx import mesh, fem
 from dolfinx.fem.petsc import assemble_matrix, assemble_vector
-import haznics
+
+import haznicsx
 
 # Function spaces, elements
 msh = mesh.create_unit_cube(MPI.COMM_WORLD, 16, 16, 16)
@@ -38,32 +40,9 @@ A.assemble()
 b = assemble_vector(L)
 b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
 
-# hazmath matrix from the PETSc CSR arrays (hazmath INT is 32 bit)
-ia, ja, aa = A.getValuesCSR()
-Ahaz = haznics.create_matrix(np.ascontiguousarray(aa, dtype=np.float64),
-                             np.ascontiguousarray(ja, dtype=np.int32),
-                             np.ascontiguousarray(ia, dtype=np.int32),
-                             A.getSize()[1])
-
 # here we use hazmath AMG:
-amgparam = haznics.AMG_param()
-haznics.param_amg_init(amgparam)
-haznics.param_amg_set_dict({"max_levels": 10, "print_level": 10,
-                            "coarse_solver": 32}, amgparam)
-prec = haznics.create_precond_amg(Ahaz, amgparam)
-
-
-class HazmathAMG:
-    """PETSc python PC: y = B x with B the hazmath AMG V-cycle."""
-    def __init__(self, prec):
-        self.prec = prec
-
-    def apply(self, pc, xin, yout):
-        r = xin.getArray(readonly=True).copy()
-        z = np.zeros_like(r)
-        haznics.apply_precond(r, z, self.prec)
-        yout.setArray(z)
-
+amgparam = haznicsx.AMGParam.from_dict({"max_levels": 10, "print_level": 10,
+                                        "coarse_solver": haznicsx.SOLVER_UMFPACK})
 
 ksp = PETSc.KSP().create(msh.comm)
 ksp.setOperators(A)
@@ -71,7 +50,7 @@ ksp.setType("cg")
 ksp.setTolerances(rtol=1e-10)
 pc = ksp.getPC()
 pc.setType("python")
-pc.setPythonContext(HazmathAMG(prec))
+pc.setPythonContext(haznicsx.HazmathAMG(amgparam))
 ksp.setMonitor(lambda ksp, it, rnorm: print(f"  CG iter {it:3d}  |r| = {rnorm:.3e}"))
 
 # solve
@@ -90,3 +69,9 @@ lu.solve(b, u2.x.petsc_vec)
 
 print("Max differences between the two solutions: ",
       np.max(np.abs(uh.x.array - u2.x.array)))
+
+# free the PETSc solvers (and the HAZmath preconditioner) before exit
+pc.destroy()
+ksp.destroy()
+lu.destroy()
+del amgparam

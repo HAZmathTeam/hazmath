@@ -1,72 +1,80 @@
-from dolfin import *
-from block.algebraic.hazmath import Pcurl, discrete_gradient, PETSc_to_dCSRmat
-from block.iterative import ConjGrad
-from block.algebraic.petsc import HypreAMS
-import haznics
+"""
+\file examples/haznics/tests/test_hxcurl.py
+dolfinx + haznicsx (nanobind) version.
+
+Solves the 3D curl-curl problem (curl u, curl v) + (u, v) = (1, v) with
+lowest order Nedelec elements, by a PETSc Krylov method preconditioned with
+the HAZmath HX (auxiliary space) preconditioner for H(curl). The Krylov
+method and the AMG parameters come from input.dat.
+
+Run from this directory:
+    python3 test_hxcurl.py
+"""
 import numpy as np
+from mpi4py import MPI
+from petsc4py import PETSc
+import ufl
+from dolfinx import mesh, fem
+from dolfinx.fem.petsc import assemble_matrix, assemble_vector
+
+import haznicsx
+from haznics_input import amg_param_from_input, read_input
 
 N = 5
 
 # set up 3d curl-curl problem
-mesh = UnitCubeMesh(N, N, N)
-V = FunctionSpace(mesh, "N1curl", 1)
-W = VectorFunctionSpace(mesh, "CG", 1)
+msh = mesh.create_unit_cube(MPI.COMM_WORLD, N, N, N)
+V = fem.functionspace(msh, ("N1curl", 1))
 
-p, q = TrialFunction(W), TestFunction(W)
+v, u = ufl.TestFunction(V), ufl.TrialFunction(V)
 
-aa = inner(grad(p), grad(q))
+a = ufl.inner(ufl.curl(v), ufl.curl(u)) * ufl.dx
+m = ufl.inner(u, v) * ufl.dx
+AM = assemble_matrix(fem.form(a + m))
+AM.assemble()
 
-v, u = TestFunction(V), TrialFunction(V)
+gdim = msh.geometry.dim
+b = assemble_vector(fem.form(ufl.inner(v, fem.Constant(msh, np.ones(gdim))) * ufl.dx))
+b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+x = AM.createVecRight()
 
-a = inner(curl(v), curl(u)) * dx
-m = inner(u, v) * dx
-# A = assemble(a)
-AM = assemble(a + m)
+# parameters for hazmath, from input.dat
+inparam = read_input("input.dat")
+amgparam = amg_param_from_input(inparam)
+for field in haznicsx.AMGParam.fields:
+    print(f"  {field:20s} = {getattr(amgparam, field)}")
 
-gdim = mesh.geometry().dim()
-b = assemble(inner(v, Constant((1,) * gdim)) * dx)
-x = np.zeros(AM.size(1))
-
-# solve with petsc
-# B = HypreAMS(AM, V)
-# Ainv = ConjGrad(AM, precond=B, tolerance=1E-6, show=2)
-# xx = Ainv * b
-
-# parameters for hazmath
-inparam = haznics.input_param("input.dat")
-itparam = haznics.linear_itsolver_param()
-haznics.param_linear_solver_set(itparam, inparam)
-itparam.linear_precond_type = haznics.PREC_HX_CURL_A
-haznics.param_linear_solver_print(itparam)
-
-amgparam = haznics.AMG_param()
-haznics.param_amg_set(amgparam, inparam)
-haznics.param_amg_print(amgparam)
+# Krylov method of input.dat: 0 direct | 1 CG | 2 MINRES | 3 GMRES | 4 FGMRES
+ksp_types = {1: "cg", 2: "minres", 3: "gmres", 4: "fgmres"}
+ksp_type = ksp_types[int(inparam["linear_itsolver_type"])]
+print("Krylov method:", ksp_type, " maxit:", inparam["linear_itsolver_maxit"],
+      " tol:", inparam["linear_itsolver_tol"])
 
 # get auxiliary operators for HX precond
-Pc = Pcurl(mesh)
-Grad = discrete_gradient(mesh)
+Pcurl, Grad = haznicsx.hx_curl_operators(V)
+Acurl = haznicsx.csr_from_petsc(AM)
 
-# convert data to hazmath types
-Acurl_ptr = PETSc_to_dCSRmat(AM)
-Pcurl_ptr = PETSc_to_dCSRmat(Pc)
-Grad_ptr = PETSc_to_dCSRmat(Grad)
-bb = b.get_local()
-b_ptr = haznics.create_dvector(bb)
-x_ptr = haznics.create_dvector(x)
+print("A: ", *Acurl.shape, Acurl.nnz)
+print("Pcurl: ", *Pcurl.shape, Pcurl.nnz)
+print("Grad: ", *Grad.shape, Grad.nnz)
 
-print("A: ", Acurl_ptr.row, Acurl_ptr.col, Acurl_ptr.nnz)
-print("Pcurl: ", Pcurl_ptr.row, Pcurl_ptr.col, Pcurl_ptr.nnz)
-print("Grad: ", Grad_ptr.row, Grad_ptr.col, Grad_ptr.nnz)
+ksp = PETSc.KSP().create(msh.comm)
+ksp.setOperators(AM)
+ksp.setType(ksp_type)
+if ksp_type in ("gmres", "fgmres"):
+    ksp.setGMRESRestart(int(inparam["linear_restart"]))
+ksp.setTolerances(rtol=float(inparam["linear_itsolver_tol"]),
+                  max_it=int(inparam["linear_itsolver_maxit"]))
+ksp.setMonitor(lambda ksp, it, rnorm: print(f"  {ksp_type} iter {it:3d}  |r| = {rnorm:.3e}"))
+pc = ksp.getPC()
+pc.setType("python")
+pc.setPythonContext(haznicsx.HazmathHXCurl(Pcurl, Grad, param=amgparam))
 
+ksp.solve(b, x)
+print("iterations =", ksp.getIterationNumber(), " reason =", ksp.getConvergedReason())
+assert ksp.getConvergedReason() > 0
 
-# import pdb; pdb.set_trace()
-status = haznics.linear_solver_dcsr_krylov_hx_curl(Acurl_ptr,
-                                                   b_ptr,
-                                                   x_ptr,
-                                                   itparam,
-                                                   amgparam,
-                                                   Pcurl_ptr,
-                                                   Grad_ptr)
-
-# print("The end.")
+# free the PETSc objects (and the HAZmath preconditioner) before exit
+pc.destroy()
+ksp.destroy()
+del amgparam, Pcurl, Grad, Acurl

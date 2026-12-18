@@ -2,6 +2,7 @@
 \file examples/haznics/stokes_mixed.py
 Created by Ana Budisa on 2021-08-30.
 Example copyright by bitbucket.org/fenics-apps/cbc.block.
+dolfinx + haznicsx (nanobind) version.
 
 This demo solves the steady Stokes equations for a lid driven
 cavity.  We solve
@@ -9,7 +10,7 @@ cavity.  We solve
     - div(symmgrad(u) - pI) = f
                    - div(u) = 0
 
-with Taylor-Hood elements on a unit square domain.
+with Taylor-Hood elements on a unit square domain, in one mixed space.
 The algebraic system can be written as
 
   BB^ AA [u p]^T = BB^ [0 b]^T,
@@ -29,71 +30,120 @@ and BB^ approximates the inverse of the block operator
 where A is the Laplace operator and M the inner product in L2.
 For A, an AMG preconditioner is used, i.e. A^ = AMG(A).
 For M, we use Jacobi preconditioner.
+
+The blocks are the velocity and pressure degrees of freedom of the mixed
+space, given to PETSc PCFIELDSPLIT (additive); the outer solver is PETSc
+MINRES.
+
+Run with the python that has dolfinx, petsc4py and haznicsx:
+    python3 stokes_mixed.py
 """
-from dolfin import *
-from block import *
-from block.algebraic.petsc import Jacobi 
-from block.algebraic.hazmath import AMG
-from block.iterative import MinRes
-import haznics
+import os
 
-mesh = UnitSquareMesh(32, 32)
+import numpy as np
+import scipy.sparse as sp
+from scipy.sparse.linalg import norm as sp_norm
+from mpi4py import MPI
+from petsc4py import PETSc
+import basix.ufl
+import ufl
+from dolfinx import mesh, fem, io
+from dolfinx.fem.petsc import LinearProblem
 
-P2 = VectorElement("Lagrange", triangle, 2)
-P1 = FiniteElement("Lagrange", triangle, 1)
-TH = MixedElement([P2, P1])
+import haznicsx
 
-W = FunctionSpace(mesh, TH)
+msh = mesh.create_unit_square(MPI.COMM_WORLD, 32, 32)
 
-f = Constant((0., 0.))
+P2 = basix.ufl.element("Lagrange", msh.basix_cell(), 2, shape=(msh.geometry.dim,))
+P1 = basix.ufl.element("Lagrange", msh.basix_cell(), 1)
+TH = basix.ufl.mixed_element([P2, P1])
 
-u, p = TrialFunctions(W)
-v, q = TestFunctions(W)
+W = fem.functionspace(msh, TH)
 
-a = inner(grad(u), grad(v)) * dx \
-  - p * div(v) * dx \
-  - q * div(u) * dx
+f = fem.Constant(msh, np.zeros(2))
 
-b = inner(grad(u), grad(v)) * dx + inner(u, v) * dx \
+u, p = ufl.TrialFunctions(W)
+v, q = ufl.TestFunctions(W)
+dx = ufl.dx
+
+a = ufl.inner(ufl.grad(u), ufl.grad(v)) * dx \
+  - p * ufl.div(v) * dx \
+  - q * ufl.div(u) * dx
+
+b = ufl.inner(ufl.grad(u), ufl.grad(v)) * dx + ufl.inner(u, v) * dx \
   + p * q * dx
 
-L = inner(f, v) * dx
+L = ufl.inner(f, v) * dx
 
-bcs = [DirichletBC(W.sub(0), (0., 0.), "on_boundary&&(x[1]<1-DOLFIN_EPS)"),
-       DirichletBC(W.sub(0), (1., 0.), "on_boundary&&(x[1]>1-DOLFIN_EPS)")]
+# u = 0 on the walls, u = (1, 0) on the lid y = 1 (set last, so it wins at
+# the top corners)
+W0 = W.sub(0)
+V, V_to_W = W0.collapse()
+fdim = msh.topology.dim - 1
+walls = mesh.locate_entities_boundary(msh, fdim, lambda x: x[1] < 1 - 1e-12)
+lid = mesh.locate_entities_boundary(msh, fdim, lambda x: np.isclose(x[1], 1.0))
+u_zero = fem.Function(V)
+u_lid = fem.Function(V)
+u_lid.interpolate(lambda x: np.vstack((np.ones_like(x[0]), np.zeros_like(x[0]))))
+bcs = [fem.dirichletbc(u_zero, fem.locate_dofs_topological((W0, V), fdim, walls), W0),
+       fem.dirichletbc(u_lid, fem.locate_dofs_topological((W0, V), fdim, lid), W0)]
 
-# assemble as block matrices
-A, _, rhs = block_assemble(a, L, bcs, symmetric=True)
-B, _, _ = block_assemble(b, L, bcs, symmetric=True)
+# build the preconditioner: hazmath SA-AMG for the velocity block, Jacobi for
+# the pressure block. The AMG parameters are -pc_hazmath_<field> options.
+problem = LinearProblem(
+    a, L, bcs=bcs, P=b,
+    petsc_options_prefix="stokes_mixed_",
+    petsc_options={
+        "ksp_type": "minres",
+        "ksp_rtol": 1e-5,
+        "ksp_monitor": None,
+        "pc_type": "fieldsplit",
+        "pc_fieldsplit_type": "additive",
+        "fieldsplit_u_ksp_type": "preonly",
+        "fieldsplit_u_pc_type": "python",
+        "fieldsplit_u_pc_python_type": "haznicsx.HazmathAMG",
+        "fieldsplit_u_pc_hazmath_amg_type": "sa",
+        "fieldsplit_u_pc_hazmath_aggregation_type": "vmb",
+        "fieldsplit_u_pc_hazmath_max_levels": 10,
+        "fieldsplit_u_pc_hazmath_print_level": 10,
+        "fieldsplit_u_pc_hazmath_coarse_solver": "umfpack",
+        "fieldsplit_p_ksp_type": "preonly",
+        "fieldsplit_p_pc_type": "jacobi",
+    },
+)
+# the velocity and pressure dofs, sorted as PCFIELDSPLIT requires
+# (serial: local = global indices)
+dofs_u = np.sort(np.asarray(V_to_W, dtype=PETSc.IntType))
+dofs_p = np.sort(np.asarray(W.sub(1).collapse()[1], dtype=PETSc.IntType))
+is_u = PETSc.IS().createGeneral(dofs_u, comm=msh.comm)
+is_p = PETSc.IS().createGeneral(dofs_p, comm=msh.comm)
+problem.solver.getPC().setFieldSplitIS(("u", is_u), ("p", is_p))
 
-# build the preconditioner
-params = {
-   'AMG_type': haznics.SA_AMG,
-   "aggregation_type": haznics.VMB,
-   "max_levels":10,"print_level":10,"coarse_solver":32
-}
+w_h = problem.solve()
+print("MinRes: iterations =", problem.solver.getIterationNumber(),
+      " reason =", problem.solver.getConvergedReason())
 
-from block.algebraic.hazmath import PETSc_to_dCSRmat
-XXX = B[0,0].array()
-import numpy as np
-xnorm0=np.linalg.norm(XXX - XXX.T)
-print("\nxnorm0=",xnorm0)
-Ahaz=PETSc_to_dCSRmat(B[0,0])
+# symmetry of the AMG block, in the HAZmath matrix
+B00_petsc = problem.P_mat.createSubMatrix(is_u, is_u)
+B00 = haznicsx.csr_from_petsc(B00_petsc)
+S = sp.csr_matrix((B00.data, B00.indices, B00.indptr), shape=B00.shape)
+print("\nHaz B[0, 0] symmetry: |B - B^T|_F =", sp_norm(S - S.T))
 
-print('Haz B[0, 0] symmetry', haznics.chk_symmetry(Ahaz))
+u_h = w_h.sub(0).collapse()
+p_h = w_h.sub(1).collapse()
 
-P = block_mat([[AMG(B[0, 0], parameters=params), 0],
-               [          0, Jacobi(B[1, 1])]])
+print('|u|_0', np.sqrt(abs(msh.comm.allreduce(
+    fem.assemble_scalar(fem.form(ufl.inner(u_h, u_h) * dx)), op=MPI.SUM))))
+print('|p|_0', np.sqrt(abs(msh.comm.allreduce(
+    fem.assemble_scalar(fem.form(ufl.inner(p_h, p_h) * dx)), op=MPI.SUM))))
 
-Ainv = MinRes(A, precond=P, relativeconv=True, tolerance=1e-5, show=3)
-x = Ainv * rhs
+os.makedirs("results", exist_ok=True)
+with io.VTKFile(msh.comm, "results/stokes_mixed_u.pvd", "w") as file:
+    file.write_function(u_h)
+with io.VTKFile(msh.comm, "results/stokes_mixed_p.pvd", "w") as file:
+    file.write_function(p_h)
 
-# plotting
-V, Q = [sub_space.collapse() for sub_space in W.split()]
-u, p = map(Function, [V, Q], x)
-
-print('|u|_0', sqrt(abs(assemble(inner(u, u)*dx))))
-print('|p|_0', sqrt(abs(assemble(inner(p, p)*dx))))
-
-File('./results/stokes_mixed_u.pvd') << u
-File('./results/stokes_mixed_p.pvd') << p
+# free the PETSc solver (and the HAZmath preconditioner) before exit
+problem.solver.destroy()
+B00_petsc.destroy()
+del B00

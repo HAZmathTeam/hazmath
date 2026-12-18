@@ -2,6 +2,7 @@
 \file examples/haznics/hodge_Hcurl_3d.py
 Created by Ana Budisa on 2021-09-03.
 Example copyright by bitbucket.org/fenics-apps/cbc.block.
+dolfinx + haznicsx (nanobind) version.
 
 This demo shows the use of a non-trivial block preconditioner for the Hodge
 equations namely the curl-curl auxiliary space preconditioner is employed
@@ -31,19 +32,23 @@ For L we use HXCurl auxiliary space preconditioner, i.e.
 and for S we use AMG, i.e.
 
   S^ = AMG(S).
+
+The block preconditioner is PETSc PCFIELDSPLIT (additive) on the nest
+matrices; the outer solver is PETSc MINRES.
+
+Run with the python that has dolfinx, petsc4py and haznicsx:
+    python3 hodge_Hcurl_3d.py [N=6]
 """
-
-from __future__ import division
-from __future__ import print_function
-
-from dolfin import *
-from block import *
-from block.iterative import MinRes
-from block.algebraic.hazmath import AMG, HXCurl, Pcurl
 import sys
-import haznics
 
-set_log_level(30)
+import numpy as np
+from mpi4py import MPI
+from petsc4py import PETSc
+import ufl
+from dolfinx import mesh, fem
+from dolfinx.fem.petsc import assemble_matrix, assemble_vector
+
+import haznicsx
 
 N = 8  # problem size ( n x n x n mesh of a cube)
 
@@ -51,98 +56,87 @@ N = 8  # problem size ( n x n x n mesh of a cube)
 for s in sys.argv[1:]:
     exec(s)
 
-mesh = UnitCubeMesh(N, N, N)
+msh = mesh.create_unit_cube(MPI.COMM_WORLD, N, N, N)
 
-V = FunctionSpace(mesh, "N1curl", 1)
-Q = FunctionSpace(mesh, "CG", 1)
+V = fem.functionspace(msh, ("N1curl", 1))
+Q = fem.functionspace(msh, ("Lagrange", 1))
 
-v, u = TestFunction(V), TrialFunction(V)
-q, p = TestFunction(Q), TrialFunction(Q)
+v, u = ufl.TestFunction(V), ufl.TrialFunction(V)
+q, p = ufl.TestFunction(Q), ufl.TrialFunction(Q)
+dx = ufl.dx
 
 # Variational form
-a = inner(curl(v), curl(u)) * dx
-m = inner(u, v) * dx
-A = assemble(a)
-B = assemble(inner(grad(p), v) * dx)
-C = assemble(inner(grad(q), u) * dx)
-D = assemble(inner(p, q) * dx)
-
-# For the preconditioner
-E = assemble(inner(p, q) * dx + inner(grad(p), grad(q)) * dx)
-F = assemble(a + m)
+a = ufl.inner(ufl.curl(v), ufl.curl(u)) * dx
+m = ufl.inner(u, v) * dx
 
 # system matrix
-AA = block_mat([[A, B],
-                [C, -D]])
+AA = assemble_matrix(fem.form([[a, ufl.inner(ufl.grad(p), v) * dx],
+                               [ufl.inner(ufl.grad(q), u) * dx, -ufl.inner(p, q) * dx]]),
+                     kind="nest")
+AA.assemble()
+
+# For the preconditioner: F = H(curl) and E = H1 inner products
+BB = assemble_matrix(fem.form([[a + m, None],
+                               [None, ufl.inner(p, q) * dx
+                                + ufl.inner(ufl.grad(p), ufl.grad(q)) * dx]]),
+                     kind="nest")
+BB.assemble()
 
 # right hand side
-gdim = mesh.geometry().dim()
-b0 = assemble(inner(v, Constant((1,) * gdim)) * dx)
-b1 = assemble(inner(q, Constant(2)) * dx)
-
-bb = block_vec([b0, b1])
-
-if True:
-    from scipy.sparse import csr_matrix
-
-    Pc = Pcurl(mesh)
-    Pc = Pc.down_cast().mat()
-    pi, pj, pv = Pc.getValuesCSR()
-    Pc = csr_matrix((pv, pj, pi))
-
-    F = F.down_cast().mat()
-    fi, fj, fv = F.getValuesCSR()
-    F = csr_matrix((fv, fj, fi))
-
-    Agrad = Pc.transpose(copy=True) * F * Pc
-    from scipy.sparse.linalg import norm as sp_norm
-
-    assert sp_norm(Agrad - Agrad.transpose(copy=True)) < 1e-14
-    from numpy.linalg import eigh
-
-    ew, ev = eigh(Agrad.todense())  # ascending - first k vectors are kernel, if k is multiplicity of eigenvalue zero
-    zero_ew = sum(ew < 1e-14)
-    print("number of zero eigvals: ", zero_ew)
-
-    X = VectorFunctionSpace(mesh, "CG", 1)
-    for i in range(zero_ew):
-        uu = Function(X)
-        # import pdb; pdb.set_trace()
-        # print(ev[:, i])
-        uu.vector().set_local(ev[:, i])
-        File("kernel_vector_%s.pvd" % str(i)) << uu
-    exit(0)
+gdim = msh.geometry.dim
+bb = assemble_vector(fem.form([ufl.inner(v, fem.Constant(msh, np.ones(gdim))) * dx,
+                               ufl.inner(q, fem.Constant(msh, 2.0)) * dx]),
+                     kind="nest")
+for b_sub in bb.getNestSubVecs():
+    b_sub.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
 
 # parameters for the AMG in the preconditioner
-params = {"maxit": 1,
-          'cycle_type': haznics.W_CYCLE,
-          "smoother": haznics.SMOOTHER_GS,
-          "coarse_dof": 50,
-          "aggregation_type": haznics.HEC,  # (VMB, MIS, MWM, HEC)
-          "strong_coupled": 0.05,
-          # "max_levels": 10,
-          # "print_level": 10,
-          }
-
-prec = block_mat([[HXCurl(F, V, params), 0],
-                  [0, AMG(E, params)]])
+params = haznicsx.AMGParam.from_dict({
+    "maxit": 1,
+    "cycle_type": haznicsx.W_CYCLE,
+    "smoother": haznicsx.SMOOTHER_GS,
+    "coarse_dof": 50,
+    "aggregation_type": haznicsx.HEC,  # (VMB, HEC, HEM)
+    "strong_coupled": 0.05,
+    # "max_levels": 10,
+    # "print_level": 10,
+})
 
 # solver
-AAinv = MinRes(AA, precond=prec, tolerance=1e-9, maxiter=200, show=2)
+ksp = PETSc.KSP().create(msh.comm)
+ksp.setOperators(AA, BB)
+ksp.setType("minres")
+ksp.setTolerances(rtol=1e-9, max_it=200)
+ksp.setMonitor(lambda ksp, it, rnorm: print(f"  MinRes iter {it:3d}  |r| = {rnorm:.3e}"))
+
+pc = ksp.getPC()
+pc.setType("fieldsplit")
+pc.setFieldSplitType(PETSc.PC.CompositeType.ADDITIVE)
+is_u, is_p = BB.getNestISs()[0]
+pc.setFieldSplitIS(("u", is_u), ("p", is_p))
+pc.setUp()
+ksp_u, ksp_p = pc.getFieldSplitSubKSP()
+
+ksp_u.setType("preonly")
+pc_u = ksp_u.getPC()
+pc_u.setType("python")
+pc_u.setPythonContext(haznicsx.HazmathHXCurl(*haznicsx.hx_curl_operators(V), param=params))
+ksp_p.setType("preonly")
+pc_p = ksp_p.getPC()
+pc_p.setType("python")
+pc_p.setPythonContext(haznicsx.HazmathAMG(params))
 
 # solve
-[Uh, Ph] = AAinv * bb
+xx = bb.duplicate()
+ksp.solve(bb, xx)
+print("MinRes: iterations =", ksp.getIterationNumber(),
+      " reason =", ksp.getConvergedReason())
 
-"""
-# plot
-if MPI.size(mesh.mpi_comm()) == 1 and gdim == 2:
-    import matplotlib.pyplot as plt
+Uh, Ph = xx.getNestSubVecs()
+print(('norm Uh:', Uh.norm()))
+print(('norm Ph:', Ph.norm()))
 
-    plt.subplot(121)
-    plot(Function(V, Uh))
-
-    plt.subplot(122)    
-    plot(Function(Q,  Ph))
-
-    plt.show()
-"""
+# free the PETSc objects (and the HAZmath preconditioners) before exit
+for obj in (pc_u, pc_p, ksp_u, ksp_p, pc, ksp, AA, BB, bb, xx):
+    obj.destroy()
+del params

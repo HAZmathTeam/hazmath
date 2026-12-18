@@ -2,47 +2,69 @@
 \file examples/haznics/poisson.py
 Created by Ana Budisa on 2021-08-30.
 Example copyright by bitbucket.org/fenics-apps/cbc.block.
+dolfinx + haznicsx (nanobind) version.
 
 We solve
 
-    u + div(grad(u)) = f
+    u - div(grad(u)) = f
 
-on a unit square domain. The preconditioner for this system is AMG.
-Outer solver is Conjugate Gradients.
+on the unit cube with natural boundary conditions. The preconditioner for
+this system is HAZmath AMG (haznicsx.HazmathAMG, chosen through the PETSc
+options). Outer solver is Conjugate Gradients.
+
+Run with the python that has dolfinx, petsc4py and haznicsx:
+    python3 poisson.py
 """
-from block.iterative import ConjGrad
-from block.algebraic.hazmath import AMG
-from dolfin import *
+import numpy as np
+from mpi4py import MPI
+import ufl
+from dolfinx import mesh, fem
+from dolfinx.fem.petsc import LinearProblem
+
+import haznicsx  # noqa: F401  (pc_python_type haznicsx.HazmathAMG)
 
 # Function spaces, elements
-mesh = UnitCubeMesh(16, 16, 16)
+msh = mesh.create_unit_cube(MPI.COMM_WORLD, 16, 16, 16)
+V = fem.functionspace(msh, ("Lagrange", 1))
 
-V = FunctionSpace(mesh, "CG", 1)
+x = ufl.SpatialCoordinate(msh)
+f = ufl.sin(ufl.pi * x[0])
+u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
 
-f = Expression("sin(pi*x[0])", degree=2)
-u, v = TrialFunction(V), TestFunction(V)
+a = u * v * ufl.dx + ufl.dot(ufl.grad(u), ufl.grad(v)) * ufl.dx
+L = f * v * ufl.dx
 
-a = u*v*dx + dot(grad(u), grad(v))*dx
-L = f*v*dx
+# here we use hazmath AMG; every AMGParam field is -pc_hazmath_<field>
+problem = LinearProblem(
+    a,
+    L,
+    petsc_options_prefix="poisson_",
+    petsc_options={
+        "ksp_type": "cg",
+        "ksp_rtol": 1e-10,
+        "ksp_monitor": None,
+        "pc_type": "python",
+        "pc_python_type": "haznicsx.HazmathAMG",
+        "pc_hazmath_max_levels": 10,
+        "pc_hazmath_print_level": 10,
+        "pc_hazmath_coarse_solver": "umfpack",
+    },
+)
+uh = problem.solve()
+print("CG + hazmath AMG: iterations =", problem.solver.getIterationNumber(),
+      " reason =", problem.solver.getConvergedReason())
 
-A = assemble(a)
-b = assemble(L)
+# default sparse direct solver in PETSc, for comparison
+direct = LinearProblem(
+    a,
+    L,
+    petsc_options_prefix="poisson_lu_",
+    petsc_options={"ksp_type": "preonly", "pc_type": "lu"},
+)
+u2 = direct.solve()
 
-# here we use hazmath AMG:
-B = AMG(A,parameters={"max_levels":10,"print_level":10,"coarse_solver":32})
+print("Max differences between the two solutions: ",
+      np.max(np.abs(uh.x.array - u2.x.array)))
 
-Ainv = ConjGrad(A, precond=B, tolerance=1e-10, show=2)
-
-# solve
-x = Ainv*b
-
-u = Function(V)
-u.vector()[:] = x[:]
-
-# default solver in Dolfin 
-u2 = Function(V)
-solve(A, u2.vector(), b)
-
-print("Max differences between the two solutions: ", (u.vector()-u2.vector()).max())
-
-
+# free the PETSc solver (and the HAZmath preconditioner it holds) before exit
+problem.solver.destroy()

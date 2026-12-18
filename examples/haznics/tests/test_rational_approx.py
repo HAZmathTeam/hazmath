@@ -1,97 +1,79 @@
 """
-Computes the rational approximation of (alpha*x^s + beta*x^t)^(-1) on interval [0, bound]:
-    * -1 <= s,t <= 1
-    * upper bound of x, should be an upper bound of lambda_max(A), e.g. l_infty norm of A
+\file examples/haznics/tests/test_rational_approx.py
+haznicsx (nanobind) version.
+
+Checks the HAZmath rational approximation (RA) preconditioner
+haznicsx.ra, which approximates
+
+    B = (alpha X^s + beta X^t)^(-1) M^(-1),   X = M^(-1) A,
+
+with a rational approximation (AAA algorithm) of 1/(alpha x^s + beta x^t)
+on [0, 1] and one AMG-preconditioned solve per pole. (The SWIG function
+ra_aaa, which returned the poles and residues, has no haznicsx counterpart.)
+
+A and M are the P1 stiffness and mass matrices on a uniform mesh of (0, 1)
+with homogeneous Dirichlet conditions. Their generalized eigenvectors are
+x_j(i) = sin(i j pi h), with
+
+    lambda_j = (6/h^2) (1 - cos(j pi h)) / (2 + cos(j pi h)),
+
+so B r is computed exactly with the discrete sine transform (DST-I), and
+compared with the RA preconditioner applied to r.
+
+n = 127 (h = 1/128). For finer meshes the error grows once the smallest
+scaled eigenvalue, about pi^2 / (1.1 * 12/h^2), is below about 1e-4: for
+s = 0.5 it is 5e-4 at n = 255 and 0.1 at n = 511, and for (s, t) = (-0.2, 0.6)
+it is 1e-3 at n = 255 and O(1) at n = 511 (s = -0.5 stays at 1e-5).
+
+Needs libhazmath with LAPACK (haznicsx.HAS_LAPACK). Run from this directory:
+    python3 test_rational_approx.py
 """
 import numpy as np
-from baryrat import aaa
-import haznics
+import scipy.fft
+import scipy.sparse as sp
+
+import haznicsx
 
 
-def rational_approx_haznics(x, f, AAA_tol):
-    # Approximation of (alpha*x^s + beta*x^t)^(-1) on interval [0, 1]
-    # import pdb; pdb.set_trace()
-    res = haznics.ra_aaa(x, f, AAA_tol)
-
-    res = res.to_ndarray()
-    k = int((res.size + 2)/4)
-
-    poles_r = res[:k-1]
-    poles_i = res[(k-1):(2*k-2)]
-    residues_r = res[(2*k-2):(3*k-2)]
-    residues_i = res[(3*k-2):]
-
-    if np.any(poles_i > 1E-12) or np.any(residues_i > 1E-12):
-        poles = poles_r + 1j * poles_i
-        residues = residues_r + 1j * residues_i
-    else:
-        poles = poles_r
-        residues = residues_r
-
-    return poles, residues
+def exact_apply(r, h, s, t, alpha, beta):
+    """(alpha X^s + beta X^t)^(-1) M^(-1) r in the sine eigenbasis."""
+    n = r.size
+    theta = np.arange(1, n + 1) * np.pi * h
+    lam = 6.0 / h**2 * (1.0 - np.cos(theta)) / (2.0 + np.cos(theta))
+    # x_j^T M x_j = (h/6)(4 + 2 cos theta_j) |x_j|^2, |x_j|^2 = (n + 1)/2
+    xMx = h / 6.0 * (4.0 + 2.0 * np.cos(theta)) * (n + 1) / 2.0
+    coef = scipy.fft.dst(r, type=1) / 2.0          # x_j^T r
+    coef *= 1.0 / (alpha * lam**s + beta * lam**t) / xMx
+    return scipy.fft.dst(coef, type=1) / 2.0, lam[-1]
 
 
 if __name__ == "__main__":
-    # params
-    s = -0.2
-    t = 0.6
-    alpha = 1.0
-    beta = 1.0
-    coeff = 1./alpha if alpha > beta else 1/beta
+    if not haznicsx.HAS_LAPACK:
+        raise SystemExit("haznicsx.ra needs libhazmath built with LAPACK")
 
-    bound = 1.0
-    tol = 1E-12
-    npoints = (8*1024)+1
+    n = 127
+    h = 1.0 / (n + 1)
+    ones = np.ones(n)
+    A = sp.diags([-ones[1:], 2.0 * ones, -ones[1:]], [-1, 0, 1], format="csr") / h
+    M = sp.diags([ones[1:], 4.0 * ones, ones[1:]], [-1, 0, 1], format="csr") * (h / 6.0)
+    Ahaz = haznicsx.csr_from_scipy(A)
+    Mhaz = haznicsx.csr_from_scipy(M)
 
-    # interpolation points
-    x = np.linspace(0.0001, bound, npoints)
+    rng = np.random.default_rng(0)
+    r = rng.standard_normal(n)
 
-    # interpolation values at the points
-    F = np.power((alpha * np.power(x, s) + beta * np.power(x, t)), -1)
-
-    print("\nRational approx of a function f(x) = (a * x^s + b * x^t)^-1 on [0, 1]")
-    print("s = %.1f, t = %.1f, alpha = %.1f, beta = %.1f\n" % (s, t, alpha, beta))
-
-    # compute poles, res with haznics
-    pol_haz, res_haz = rational_approx_haznics(x, F, tol)
-
-    # compute poles, res with baryrat
-    r = aaa(x, F, tol=tol)
-    pol_br, res_br = r.polres()
-
-    # compute the constant term c0
-    c0 = np.power((alpha * np.power(1.0, s) + beta * np.power(1.0, t)), -1) - np.sum(res_br / (1.0 - pol_br))
-    res_br = np.append(c0, res_br)
-
-    # different points
-    y = np.linspace(0.0001, bound, 6001)
-    FF = np.power((alpha * np.power(y, s) + beta * np.power(y, t)), -1)
-
-    rff = coeff * res_haz[0] * np.ones_like(FF)
-    for pk, rk in zip(pol_haz, res_haz[1:]):
-        rff[:] += coeff * rk / (y - pk)
-
-    # error in interpolation points
-    er = F - r(x)
-    print(" BR  ---- Rational approx error in interp points: ", np.linalg.norm(er, np.inf) / np.linalg.norm(F, np.inf))
-
-    # er_haz = F - rf
-
-    # error in different points
-    err = FF - r(y)
-    err_haz = FF - rff
-
-    print("\n HAZ ---- Number of poles: ", pol_haz.size)
-    print(" HAZ ---- Poles: \n", pol_haz)
-    print(" HAZ ---- Residues: \n", res_haz)
-
-    print()
-    print(" BR ---- Number of poles: ", pol_br.size)
-    print(" BR ---- Poles: \n", pol_br)
-    print(" BR ---- Residues: \n", res_br)
-
-    # print(" HAZ ---- Rational approx error in interp points: ", np.linalg.norm(er_haz, np.inf) / np.linalg.norm(F, np.inf))
-    print(" HAZ ---- Rational approx error in different points: ", np.linalg.norm(err_haz, np.inf) / np.linalg.norm(FF, np.inf))
-    print(" BR  ---- Rational approx error in different points: ", np.linalg.norm(err, np.inf) / np.linalg.norm(FF, np.inf))
-
-
+    # (s, t, alpha, beta); the first case is the one of the SWIG test
+    cases = [(-0.2, 0.6, 1.0, 1.0), (0.5, 0.0, 1.0, 0.0), (-0.5, 0.0, 1.0, 0.0)]
+    for s, t, alpha, beta in cases:
+        z_exact, lam_max = exact_apply(r, h, s, t, alpha, beta)
+        # scale A so that the spectrum of the scaled M^-1 A is in [0, 1]
+        prec = haznicsx.ra(Ahaz, Mhaz, s, t, alpha, beta,
+                           scaling_a=1.0 / (1.1 * lam_max), ra_tol=1e-12)
+        z = np.zeros(n)
+        prec.apply(r, z)
+        err = np.linalg.norm(z - z_exact) / np.linalg.norm(z_exact)
+        print(f"s = {s:4.1f}, t = {t:4.1f}, alpha = {alpha:.1f}, beta = {beta:.1f}: "
+              f"relative error of the RA preconditioner = {err:.3e}")
+        assert err < 1e-4
+        del prec
+    del Ahaz, Mhaz
