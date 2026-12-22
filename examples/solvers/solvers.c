@@ -93,7 +93,7 @@ int main(int argc, char* argv[]) {
   /************************************************************/
   /*************** ACTION *************************************/
   /* set initial guess */
-  dvec_alloc_p(A->row, &x); //  same as x=dvec_create_p(A->row);
+  x = dvec_create_p(A->row);
   dvec_set(x->row, x, 0.0);
 
   /* Set Solver Parameters */

@@ -1417,6 +1417,7 @@ void precond_dbsr_amg(REAL *r,
     amgparam.presmooth_iter  = predata->presmooth_iter;
     amgparam.postsmooth_iter = predata->postsmooth_iter;
     amgparam.relaxation = predata->relaxation;
+    amgparam.coarse_solver = predata->coarse_solver;
     amgparam.coarse_scaling = predata->coarse_scaling;
     amgparam.tentative_smooth = predata->tentative_smooth;
 

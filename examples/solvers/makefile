@@ -6,7 +6,6 @@
 SRCFILE = solvers
 #SRCFILE = test_Schwarz
 #SRCFILE = solvers_frac
-#SRCFILE = solvers_bsr
 #SRCFILE = haz_multigraph_test
 
 # test of the AMD ordering haz_amd() (src/graphs/amd.c); compares with

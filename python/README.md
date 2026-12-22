@@ -9,6 +9,8 @@ It provides:
 - `HazmathAMG` and `HazmathFAMG`: AMG and fractional AMG as petsc4py
   preconditioners (`PCPYTHON` contexts), configurable through the PETSc
   options database.
+- `HazmathMetricAMG`: AMG with overlapping Schwarz blocks around given
+  interface dofs, for problems coupled through an interface.
 - `HazmathHXCurl` and `HazmathHXDiv`: HX (auxiliary space) preconditioners
   for H(curl) and H(div), in 2D and 3D. `hx_curl_operators(V)` and
   `hx_div_operators(V)` build their auxiliary matrices for a lowest order
@@ -23,10 +25,8 @@ It provides:
   (`csr_from_dolfinx`). It shares the arrays that need no conversion, so
   changing them afterwards changes the matrix.
 - `AMGParam`: the HAZmath AMG parameters, with the HAZmath defaults.
-- `amg`, `famg`, `hx_curl`, `hx_div` and `ra`: the preconditioners without
+- `amg`, `famg`, `metric_amg`, `hx_curl`, `hx_div` and `ra`: the preconditioners without
   PETSc. `Precond.apply(r, z)` computes `z = B r`.
-
-The metric AMG preconditioner comes in a later version.
 
 ## Installation
 

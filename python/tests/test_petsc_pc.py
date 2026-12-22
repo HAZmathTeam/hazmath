@@ -187,3 +187,13 @@ def test_block_jacobi(options, poisson_2d, petsc_matrix):
     r.axpy(-1.0, b)
     assert r.norm() < 1e-8 * b.norm()
     ksp.destroy()
+
+
+def test_metric_amg_pc(poisson_2d, petsc_matrix):
+    A = poisson_2d(32)
+    dofs = np.arange(A.shape[0] // 4)
+    ksp, x, b = cg(petsc_matrix(A), use_context(haznicsx.HazmathMetricAMG(dofs)))
+    assert ksp.getConvergedReason() > 0
+    assert ksp.getIterationNumber() < 40
+    np.testing.assert_allclose(x.array, spla.spsolve(A.tocsc(), b.array), rtol=1e-7)
+    ksp.destroy()

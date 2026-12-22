@@ -19,6 +19,9 @@ from haznicsx._haznicsx import (
     PRINT_NONE,
     PRINT_SOME,
     SA_AMG,
+    SCHWARZ_BACKWARD,
+    SCHWARZ_FORWARD,
+    SCHWARZ_SYMMETRIC,
     SMOOTHER_CG,
     SMOOTHER_FGS,
     SMOOTHER_FJACOBI,
@@ -51,6 +54,7 @@ from haznicsx.pc import (
     HazmathFAMG,
     HazmathHXCurl,
     HazmathHXDiv,
+    HazmathMetricAMG,
     HazmathRA,
     amg_param_from_options,
 )
@@ -64,6 +68,7 @@ from haznicsx.precond import (
     famg,
     hx_curl,
     hx_div,
+    metric_amg,
     ra,
 )
 
@@ -81,6 +86,9 @@ __all__ = [
     "PRINT_NONE",
     "PRINT_SOME",
     "SA_AMG",
+    "SCHWARZ_BACKWARD",
+    "SCHWARZ_FORWARD",
+    "SCHWARZ_SYMMETRIC",
     "SMOOTHER_CG",
     "SMOOTHER_FGS",
     "SMOOTHER_FJACOBI",
@@ -105,6 +113,7 @@ __all__ = [
     "HazmathFAMG",
     "HazmathHXCurl",
     "HazmathHXDiv",
+    "HazmathMetricAMG",
     "HazmathRA",
     "Precond",
     "amg",
@@ -121,5 +130,6 @@ __all__ = [
     "hx_div",
     "hx_div_operators",
     "index_dtype",
+    "metric_amg",
     "ra",
 ]

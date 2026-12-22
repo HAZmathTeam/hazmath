@@ -3,13 +3,14 @@
 # This file is part of HAZmath (https://github.com/HAZmathTeam/hazmath)
 #
 # SPDX-License-Identifier:    MIT
-"""AMG, fractional AMG, auxiliary space (HX) and rational approximation preconditioners."""
+"""AMG, metric and fractional AMG, auxiliary space (HX) and rational approximation preconditioners."""
 
 from __future__ import annotations
 
 import typing
 
 import numpy as np
+import numpy.typing as npt
 
 from haznicsx import _haznicsx as _hz
 from haznicsx._haznicsx import AMGParam, CSRMatrix, Precond
@@ -27,6 +28,7 @@ __all__ = [
     "famg",
     "hx_curl",
     "hx_div",
+    "metric_amg",
     "ra",
 ]
 
@@ -76,6 +78,55 @@ def famg(A: CSRMatrix, M: CSRMatrix, param: AMGParam | None = None) -> Precond:
     if param is None:
         param = AMGParam.from_dict({"smoother": _hz.SMOOTHER_FGS})
     return _hz.famg(A, M, param)
+
+
+def metric_amg(
+    A: CSRMatrix,
+    interface_dofs: npt.ArrayLike | None = None,
+    param: AMGParam | None = None,
+) -> Precond:
+    """Metric AMG preconditioner, for problems coupled through an interface.
+
+    AMG with an overlapping Schwarz smoother on the finest
+    ``param.Schwarz_levels`` levels. On the finest level, there is one block
+    around each interface dof: the dofs at distance at most
+    ``abs(param.Schwarz_maxlvl)`` in the graph of ``A``. The dofs in none of
+    these blocks are smoothed one by one.
+
+    Args:
+        A: The matrix of the whole (coupled) problem. HAZmath copies it
+            during setup.
+        interface_dofs: Indices of the interface dofs in ``A``, without
+            duplicates. ``None`` means blocks around a maximal independent
+            set of all dofs, or around every dof if ``param.Schwarz_maxlvl``
+            is negative.
+        param: AMG parameters, with ``Schwarz_levels`` at least 1. ``None``
+            means the HAZmath defaults with ``Schwarz_levels = 1`` and
+            ``Schwarz_type = SCHWARZ_SYMMETRIC``.
+
+    Returns:
+        The preconditioner.
+
+    Raises:
+        ValueError: If ``A`` is not square or not valid CSR,
+            ``interface_dofs`` is empty, out of range or has duplicates, or
+            ``param`` has a value that HAZmath cannot handle.
+        TypeError: If ``interface_dofs`` are not integers.
+        RuntimeError: If the HAZmath setup fails.
+    """
+    if param is None:
+        param = AMGParam.from_dict(
+            {"Schwarz_levels": 1, "Schwarz_type": _hz.SCHWARZ_SYMMETRIC}
+        )
+    if interface_dofs is not None:
+        dofs = np.asarray(interface_dofs)
+        if dofs.size and not np.issubdtype(dofs.dtype, np.integer):
+            raise TypeError(f"interface_dofs must be integers, not {dofs.dtype}")
+        # before the conversion to INT, which could wrap around
+        if dofs.size and (dofs.min() < 0 or dofs.max() >= A.shape[0]):
+            raise ValueError("Interface dof out of range")
+        interface_dofs = np.ascontiguousarray(dofs, dtype=f"i{_hz.INT_SIZE}")
+    return _hz.metric_amg(A, interface_dofs, param)
 
 
 def hx_curl(

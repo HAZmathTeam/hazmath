@@ -48,6 +48,7 @@ from haznicsx.precond import (
     famg,
     hx_curl,
     hx_div,
+    metric_amg,
     ra,
 )
 
@@ -60,6 +61,7 @@ __all__ = [
     "HazmathFAMG",
     "HazmathHXCurl",
     "HazmathHXDiv",
+    "HazmathMetricAMG",
     "HazmathRA",
     "amg_param_from_options",
 ]
@@ -281,6 +283,27 @@ class HazmathFAMG(HazmathAMG):
         if self.M is None:
             raise ValueError("HazmathFAMG needs the mass matrix: HazmathFAMG(M)")
         return famg(_to_hazmath(P), self._M.get(self.M), self.param)
+
+
+class HazmathMetricAMG(HazmathAMG):
+    """HAZmath metric AMG (:func:`haznicsx.metric_amg`) as a ``PCPYTHON`` context."""
+
+    def __init__(self, interface_dofs: typing.Any = None, param: AMGParam | None = None) -> None:
+        """Create the context.
+
+        Args:
+            interface_dofs: Indices of the interface dofs in the
+                preconditioning matrix; see :func:`haznicsx.metric_amg`.
+            param: AMG parameters. ``None`` means the HAZmath defaults with a
+                symmetric Schwarz smoother on the finest level.
+        """
+        if param is None:
+            param = AMGParam.from_dict({"Schwarz_levels": 1, "Schwarz_type": _hz.SCHWARZ_SYMMETRIC})
+        super().__init__(param)
+        self.interface_dofs = interface_dofs
+
+    def _build(self, P: PETSc.Mat) -> Precond:
+        return metric_amg(_to_hazmath(P), self.interface_dofs, self.param)
 
 
 class HazmathHXCurl(HazmathAMG):

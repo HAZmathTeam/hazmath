@@ -10,6 +10,7 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include <initializer_list>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -286,6 +288,28 @@ void free_amg(precond* pc, AMG_param* param)
   std::free(pc);
 }
 
+/// @brief Free a preconditioner from `create_precond_metric_amg_dcsr`.
+/// @param[in] pc Preconditioner.
+/// @param[in] param Parameters `pc` was built with.
+void free_metric_amg(precond* pc, AMG_param* param)
+{
+  precond_data* data = static_cast<precond_data*>(pc->data);
+  // Without param, the Schwarz data are freed on the levels that have them
+  amg_data_free(data->mgl_data, nullptr);
+  std::free(data->mgl_data);
+  if (param->cycle_type == AMLI_CYCLE)
+  {
+    std::free(param->amli_coef);
+    param->amli_coef = nullptr;
+  }
+  std::free(data->amli_coef);
+  // from dcsr_create_p and dvec_create_p: one allocation each
+  std::free(data->A);
+  std::free(data->r);
+  std::free(data);
+  std::free(pc);
+}
+
 /// @brief Free a preconditioner from `create_precond_hxcurl`, with
 /// `free_precond_hxcurl` (src/haznics/helper.c), which frees the
 /// preconditioner and everything it holds.
@@ -355,6 +379,43 @@ void check_param(const AMG_param& param, std::initializer_list<SHORT> smoothers,
   throw std::invalid_argument(
       std::format("smoother {} is not supported by {}; use one of {}",
                   param.smoother, method, names));
+}
+
+/// @brief Check the parameters and the interface dofs of `metric_amg`.
+/// @param[in] A Matrix.
+/// @param[in] dofs Interface dofs.
+/// @param[in] param Parameters.
+void check_metric_amg(const CSRMatrix& A, std::span<const INT> dofs,
+                      const AMG_param& param)
+{
+  if (param.Schwarz_levels < 1)
+    throw std::invalid_argument("Schwarz_levels must be at least 1");
+  switch (param.Schwarz_type)
+  {
+  case SCHWARZ_FORWARD:
+  case SCHWARZ_BACKWARD:
+  case SCHWARZ_SYMMETRIC:
+  case SCHWARZ_FORWARD_LOCAL:
+  case SCHWARZ_BACKWARD_LOCAL:
+  case SCHWARZ_SYMMETRIC_LOCAL:
+    break;
+  default:
+    throw std::invalid_argument(
+        std::format("Schwarz_type {} is not supported", param.Schwarz_type));
+  }
+  if (param.Schwarz_blksolver != SOLVER_UMFPACK)
+    throw std::invalid_argument("Schwarz_blksolver must be SOLVER_UMFPACK");
+  const INT n = A.get()->row;
+  std::vector<bool> seen(n, false);
+  for (INT i : dofs)
+  {
+    if (i < 0 or i >= n)
+      throw std::invalid_argument("Interface dof out of range");
+    // each dof gives a block, and HAZmath has room for n blocks
+    if (seen[i])
+      throw std::invalid_argument("interface_dofs has duplicates");
+    seen[i] = true;
+  }
 }
 
 /// @brief Check AMG parameters for the sub-problems of an HX or RA
@@ -604,6 +665,50 @@ NB_MODULE(_haznicsx, m)
       "and the fractional power is param.fpwr.");
 
   m.def(
+      "metric_amg",
+      [](CSRMatrix& A, std::optional<array1d<const INT>> interface_dofs,
+         const AMG_param& param)
+      {
+        check_square(A, "A");
+        check_param(param,
+                    {SMOOTHER_JACOBI, SMOOTHER_GS, SMOOTHER_SGS, SMOOTHER_CG,
+                     SMOOTHER_SOR, SMOOTHER_SSOR, SMOOTHER_GSOR, SMOOTHER_SGSOR,
+                     SMOOTHER_L1DIAG},
+                    "metric_amg");
+        std::span<const INT> dofs;
+        if (interface_dofs)
+        {
+          dofs = std::span(interface_dofs->data(), interface_dofs->size());
+          if (dofs.empty())
+          {
+            throw std::invalid_argument(
+                "interface_dofs is empty; use None for blocks everywhere");
+          }
+        }
+        check_metric_amg(A, dofs, param);
+        A.check();
+        // HAZmath only reads the dofs, during the setup
+        ivector seeds{static_cast<INT>(dofs.size()),
+                      const_cast<INT*>(dofs.data())};
+        AMG_param p = param;
+        precond* pc;
+        {
+          nb::gil_scoped_release release;
+          std::lock_guard lock(hazmath_mutex);
+          pc = create_precond_metric_amg_dcsr(
+              A.get(), interface_dofs ? &seeds : nullptr, &p);
+        }
+        if (!pc)
+          throw std::runtime_error("HAZmath metric AMG setup failed");
+        return new Precond(pc, p, A.get()->row, free_metric_amg, false);
+      },
+      "A"_a, "interface_dofs"_a.none(), "param"_a,
+      nb::rv_policy::take_ownership,
+      "Metric AMG preconditioner for A (create_precond_metric_amg_dcsr): AMG "
+      "with a Schwarz smoother on the finest param.Schwarz_levels levels. On "
+      "the finest one, the blocks are around interface_dofs.");
+
+  m.def(
       "hx_curl",
       [](CSRMatrix& A, CSRMatrix& Pcurl, CSRMatrix& Grad,
          const AMG_param& param, bool multiplicative)
@@ -749,6 +854,9 @@ NB_MODULE(_haznicsx, m)
   m.attr("SMOOTHER_FJACOBI") = SMOOTHER_FJACOBI;
   m.attr("SMOOTHER_FGS") = SMOOTHER_FGS;
   m.attr("SMOOTHER_FSGS") = SMOOTHER_FSGS;
+  m.attr("SCHWARZ_FORWARD") = SCHWARZ_FORWARD;
+  m.attr("SCHWARZ_BACKWARD") = SCHWARZ_BACKWARD;
+  m.attr("SCHWARZ_SYMMETRIC") = SCHWARZ_SYMMETRIC;
   m.attr("SOLVER_DEFAULT") = SOLVER_DEFAULT;
   m.attr("SOLVER_UMFPACK") = SOLVER_UMFPACK;
   m.attr("PRINT_NONE") = PRINT_NONE;

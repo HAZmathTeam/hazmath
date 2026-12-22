@@ -71,7 +71,7 @@ linear_precond_type		  = 2		%  0 Null | 1 Diag | 2 AMG
 %----------------------------------------------%
 % AMG_Schwarz_levels	 = 1 % how many levels will use Schwarz smoother;
 Schwarz_mmsize           = 200    % max block size
-Schwarz_maxlvl           = 1      % level used to form blocks; (like 6 degrees of separation, hey:)
+Schwarz_maxlvl           = 6      % k: blocks are distance 1 neighborhoods in A^k; (like 6 degrees of separation, hey:)
 Schwarz_type             = 13      % 1 forward | 2 backward | 3 symmetric |
 			   	  % 11 forward (local LU) | 12 backward (local LU) | 
 				  % 13 symmetric (local LU)

@@ -2544,6 +2544,8 @@ void smoother_dcsr_Schwarz(const Schwarz_data *Schwarz,		\
 	    dcsr_cp(&blk_tran, &Aloc);
 	    //	dcsr_free(&blk_tran);
 	    //printf("size of block %d: nrow=%d, nnz=%d\n",i, blk[i].row, blk[i].nnz);
+	    // free the factorization of the previous block; the last one is freed in schwarz_data_free()
+	    if(numeric[0]) hazmath_free_numeric(&numeric[0]);
 	    numeric[0] = hazmath_factorize(&Aloc, 0, 0);
 	    hazmath_solve(&Aloc, &rhsloc, &xloc, numeric[0], 0);
 	    break;      

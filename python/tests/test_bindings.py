@@ -572,3 +572,98 @@ def test_ra_default_scaling_needs_slepc(missing, monkeypatch: pytest.MonkeyPatch
     # the PC context checks when it is created
     with pytest.raises(ImportError, match="pass scaling_a"):
         haznicsx.HazmathRA(M, 0.5)
+
+
+def _coupled(A: sp.csr_matrix) -> sp.csr_matrix:
+    """Two copies of A, strongly coupled through the first unknowns."""
+    n = A.shape[0]
+    d = np.zeros(n)
+    d[: n // 8] = 1e4
+    D = sp.diags(d)
+    return sp.bmat([[A + D, -D], [-D, A + D]], format="csr")
+
+
+def _metric_param(**options) -> haznicsx.AMGParam:
+    return haznicsx.AMGParam.from_dict(
+        {
+            "Schwarz_levels": 1,
+            "Schwarz_type": haznicsx.SCHWARZ_SYMMETRIC,
+            "Schwarz_maxlvl": 1,
+            **options,
+        }
+    )
+
+
+@pytest.mark.parametrize("interface", [False, True])
+@pytest.mark.parametrize("cycle_type", ["V_CYCLE", "W_CYCLE", "AMLI_CYCLE", "NL_AMLI_CYCLE"])
+def test_metric_amg_pcg(cycle_type, interface, poisson_2d, pcg):
+    A = _coupled(poisson_2d(32))
+    n = A.shape[0]
+    b = np.random.default_rng(3).random(n)
+    dofs = n // 2 + np.arange(n // 16) if interface else None
+    param = _metric_param(cycle_type=getattr(haznicsx, cycle_type))
+    B = haznicsx.metric_amg(haznicsx.csr_from_scipy(A), dofs, param)
+    x, its = pcg(A, b, B.apply)
+    assert its < 60
+    np.testing.assert_allclose(x, spla.spsolve(A.tocsc(), b), rtol=1e-6)
+
+
+def test_metric_amg_uses_interface_dofs(poisson_2d):
+    A = _coupled(poisson_2d(32))
+    n = A.shape[0]
+    H = haznicsx.csr_from_scipy(A)
+    r = np.random.default_rng(4).random(n)
+
+    def apply(dofs):
+        z = np.zeros(n)
+        haznicsx.metric_amg(H, dofs, _metric_param()).apply(r, z)
+        return z
+
+    first, second = np.arange(n // 16), n // 2 + np.arange(n // 16, n // 8)
+    z = apply(first)
+    np.testing.assert_array_equal(z, apply(list(first)))
+    # the dofs decide the blocks, so other dofs give another preconditioner
+    assert np.linalg.norm(z - apply(second)) > 1e-8 * np.linalg.norm(z)
+    assert np.linalg.norm(z - apply(None)) > 1e-8 * np.linalg.norm(z)
+
+
+def test_metric_amg_symmetric(poisson_2d):
+    A = _coupled(poisson_2d(24))
+    n = A.shape[0]
+    B = haznicsx.metric_amg(haznicsx.csr_from_scipy(A), np.arange(n // 16))
+    x, y = np.random.default_rng(5).random((2, n))
+    Bx, By = np.zeros(n), np.zeros(n)
+    B.apply(x, Bx)
+    B.apply(y, By)
+    assert x @ By == pytest.approx(y @ Bx, rel=1e-10)
+    assert x @ Bx > 0
+
+
+def test_metric_amg_one_level(poisson_2d):
+    # smaller than coarse_dof: a direct solve, without a Schwarz smoother
+    A = poisson_2d(5)
+    b = np.ones(A.shape[0])
+    B = haznicsx.metric_amg(haznicsx.csr_from_scipy(A), [0, 1])
+    z = np.zeros_like(b)
+    B.apply(b, z)
+    np.testing.assert_allclose(A @ z, b, rtol=1e-10)
+
+
+@pytest.mark.parametrize(
+    "dofs, options, error, message",
+    [
+        ([], {}, ValueError, "empty"),
+        ([-1], {}, ValueError, "out of range"),
+        ([64], {}, ValueError, "out of range"),
+        ([3, 3], {}, ValueError, "duplicates"),
+        ([0.5], {}, TypeError, "integers"),
+        ([0], {"Schwarz_levels": 0}, ValueError, "Schwarz_levels"),
+        ([0], {"Schwarz_type": 7}, ValueError, "Schwarz_type"),
+        ([0], {"Schwarz_blksolver": 0}, ValueError, "Schwarz_blksolver"),
+        ([0], {"smoother": haznicsx.SMOOTHER_FGS}, ValueError, "smoother"),
+    ],
+)
+def test_metric_amg_invalid(dofs, options, error, message, poisson_2d):
+    A = haznicsx.csr_from_scipy(poisson_2d(8))
+    with pytest.raises(error, match=message):
+        haznicsx.metric_amg(A, dofs, _metric_param(**options))
