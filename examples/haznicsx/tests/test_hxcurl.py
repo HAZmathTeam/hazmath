@@ -1,5 +1,5 @@
 """
-\file examples/haznics/tests/test_hxcurl.py
+\file examples/haznicsx/tests/test_hxcurl.py
 dolfinx + haznicsx (nanobind) version.
 
 Solves the 3D curl-curl problem (curl u, curl v) + (u, v) = (1, v) with
@@ -18,7 +18,7 @@ from dolfinx import mesh, fem
 from dolfinx.fem.petsc import assemble_matrix, assemble_vector
 
 import haznicsx
-from haznics_input import amg_param_from_input, read_input
+from haznicsx_input import amg_param_from_input, read_input
 
 N = 5
 

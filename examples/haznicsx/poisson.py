@@ -1,5 +1,5 @@
 """
-\file examples/haznics/poisson.py
+\file examples/haznicsx/poisson.py
 Created by Ana Budisa on 2021-08-30.
 Example copyright by bitbucket.org/fenics-apps/cbc.block.
 dolfinx + haznicsx (nanobind) version.

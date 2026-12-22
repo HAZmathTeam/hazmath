@@ -120,10 +120,6 @@ ifeq ($(WITH_FFTW3),1)
 	LIBS += -lfftw3
 endif
 
-ifeq ($(WITH_HAZNICS),1)
-	CFLAGS += -DWITH_HAZNICS=1
-	INCLUDE += -I/usr/include/python3.8
-endif
 
 INCLUDESSP=
 ifeq ($(WITH_SUITESPARSE),1)

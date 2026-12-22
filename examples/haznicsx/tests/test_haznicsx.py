@@ -1,5 +1,5 @@
 """
-\file examples/haznics/tests/test_haznics.py
+\file examples/haznicsx/tests/test_haznicsx.py
 dolfinx + haznicsx (nanobind) version.
 
 Creates a HAZmath matrix from a dolfinx/PETSc matrix and checks the AMG
@@ -7,7 +7,7 @@ preconditioner: applied to a vector, and in PETSc CG. haznicsx works on
 NumPy arrays; there are no HAZmath vectors (create_dvector) in Python.
 
 Run from this directory:
-    python3 test_haznics.py
+    python3 test_haznicsx.py
 """
 import numpy as np
 from mpi4py import MPI

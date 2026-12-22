@@ -45,31 +45,30 @@ else()
 endif()
 message(STATUS "libhazmath with LAPACK: ${HAZNICSX_WITH_LAPACK}")
 
-# The preconditioner builders (create_precond_*) are in src/haznics/helper.c of
+# The preconditioner builders (create_precond_*) are in src/haznicsx/helper.c of
 # the HAZmath source tree, which is not part of libhazmath
 set(
   HAZMATH_SOURCE_DIR
   "${CMAKE_CURRENT_SOURCE_DIR}/.."
   CACHE PATH
-  "HAZmath source tree, for src/haznics/helper.c"
+  "HAZmath source tree, for src/haznicsx/helper.c"
 )
-set(HAZNICS_HELPER "${HAZMATH_SOURCE_DIR}/src/haznics/helper.c")
+set(HAZNICS_HELPER "${HAZMATH_SOURCE_DIR}/src/haznicsx/helper.c")
 set(HAZNICS_HEADER_AWK "${HAZMATH_SOURCE_DIR}/haz_shutils/mkheaders_simple.awk")
 if(NOT EXISTS "${HAZNICS_HELPER}")
   message(FATAL_ERROR "${HAZNICS_HELPER} not found; set HAZMATH_SOURCE_DIR")
 endif()
 
-# Prototypes of helper.c, generated as for the SWIG module
-# (haz_shutils/headmk_haznics.sh)
+# Prototypes of helper.c
 find_program(AWK awk REQUIRED)
 execute_process(
-  COMMAND "${AWK}" -v name=haznics_add.h -f "${HAZNICS_HEADER_AWK}"
+  COMMAND "${AWK}" -v name=haznicsx_add.h -f "${HAZNICS_HEADER_AWK}"
   INPUT_FILE "${HAZNICS_HELPER}"
-  OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/haznics_add.h"
+  OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/haznicsx_add.h"
   RESULT_VARIABLE HAZNICS_HEADER_RESULT
 )
 if(NOT HAZNICS_HEADER_RESULT EQUAL 0)
-  message(FATAL_ERROR "Generating haznics_add.h failed")
+  message(FATAL_ERROR "Generating haznicsx_add.h failed")
 endif()
 set_property(
   DIRECTORY
@@ -82,9 +81,7 @@ set_target_properties(haznicsx_helper PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(haznicsx_helper PUBLIC hazmath::hazmath)
 
 nanobind_add_module(_haznicsx src/haznicsx.cpp)
-# BEFORE: the haznics_add.h generated above from helper.c, not an older one
-# that the SWIG build (haz_shutils/headmk_haznics.sh) may have left in
-# include/ of the source tree
+# BEFORE: the haznicsx_add.h generated above from helper.c, not another one
 target_include_directories(
   _haznicsx
   BEFORE

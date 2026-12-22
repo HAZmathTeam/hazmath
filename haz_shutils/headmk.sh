@@ -20,7 +20,4 @@ for f in $1/src/assemble/*.c $1/src/fem/*.c \
 done \
 	| awk -v name="hazmath.h" -f mkheaders.awk > "${2:-$1/include/hazmath.h}"
 
-#cat $1/src/haznics/*.CC \
-#	| awk -v name="helpder.hidden" -f mkheaders.awk >> $1/include/hazmath.h
-
 #set -x

@@ -1,5 +1,5 @@
 """
-\file examples/haznics/tests/test_rational_approx.py
+\file examples/haznicsx/tests/test_rational_approx.py
 haznicsx (nanobind) version.
 
 Checks the HAZmath rational approximation (RA) preconditioner

@@ -1,5 +1,5 @@
 """
-\file examples/haznics/test_poisson.py
+\file examples/haznicsx/test_poisson.py
 dolfinx + haznicsx (nanobind) version.
 
 Compares CG preconditioned by HAZmath AMG (haznicsx.HazmathAMG) with CG

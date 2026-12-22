@@ -1,5 +1,5 @@
 """
-\file examples/haznics/mixedpoisson_Hdiv_3d.py
+\file examples/haznicsx/mixedpoisson_Hdiv_3d.py
 Created by Ana Budisa on 2021-09-03.
 Example copyright by bitbucket.org/fenics-apps/cbc.block.
 dolfinx + haznicsx (nanobind) version.

@@ -1,4 +1,4 @@
-# Testing the rational approximation of functions in HAZMATH and HAZNICS
+# Testing the rational approximation of functions in HAZMATH
 
 ---
 
@@ -8,7 +8,7 @@ The examples below are for approximating the function: f(x) = x^{-0.5} + 0.25*x^
     
  ---
  
- make -C ../.. distclean ; make -C ../.. config haznics=yes suitesparse=yes lapack=yes shared=yes ; make -C ../.. install
+ make -C ../.. distclean ; make -C ../.. config suitesparse=yes lapack=yes shared=yes ; make -C ../.. install
  
  ---
 

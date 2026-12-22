@@ -7,7 +7,7 @@
 #                 UndefinedBehaviorSanitizer (in the output directory), and the
 #                 C tests in tests/sanitizer/ (memory errors, leaks, the HX
 #                 apply contract, failed setups)
-#   3. examples:  all examples except haznics, built and run against the
+#   3. examples:  all examples except haznicsx, built and run against the
 #                 rebuilt library, on a copy of examples/ (so the example
 #                 output/ directories are not touched), with stokes_biot's
 #                 regression.sh
@@ -99,10 +99,10 @@ if [ $do_sanitizer = 1 ]; then
   if [ -e "$OUT/prefix-san/lib/libhazmath.a" ]; then
     for src in "$ROOT"/tests/sanitizer/*.c; do
       t=$(basename "$src" .c)
-      # the HX and RA factories are in src/haznics/helper.c
+      # the HX and RA factories are in src/haznicsx/helper.c
       run "sanitizer_build_$t" "$OUT" gcc -g -O0 $SAN \
           -I"$OUT/prefix-san/include/hazmath" -I"$ROOT/tests/sanitizer" \
-          -o "$OUT/$t" "$src" "$ROOT/src/haznics/helper.c" \
+          -o "$OUT/$t" "$src" "$ROOT/src/haznicsx/helper.c" \
           "$OUT/prefix-san/lib/libhazmath.a" -llapack -lblas -lgfortran -lm
       [ -x "$OUT/$t" ] && ASAN_OPTIONS=detect_leaks=1 \
           UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
@@ -112,7 +112,7 @@ if [ $do_sanitizer = 1 ]; then
 fi
 
 #------------------------------------------------------------------
-# 3. examples (no haznics), on a copy linked to the rebuilt library
+# 3. examples (no haznicsx), on a copy linked to the rebuilt library
 #------------------------------------------------------------------
 if [ $do_examples = 1 ]; then
   EXC="$OUT/ex"
@@ -120,10 +120,10 @@ if [ $do_examples = 1 ]; then
   ln -sfn "$ROOT/lib" "$EXC/lib"
   ln -sfn "$ROOT/include" "$EXC/include"
   if command -v rsync > /dev/null; then
-    rsync -a --exclude haznics --exclude '*.o' --exclude '*.ex' --exclude '*.so' \
+    rsync -a --exclude haznicsx --exclude '*.o' --exclude '*.ex' --exclude '*.so' \
       --exclude 'output/*' --include 'output/.gitignore' "$ROOT/examples/" "$EXC/examples/"
   else
-    cp -R "$ROOT/examples" "$EXC/" && rm -rf "$EXC/examples/haznics"
+    cp -R "$ROOT/examples" "$EXC/" && rm -rf "$EXC/examples/haznicsx"
   fi
   EX="$EXC/examples"
 

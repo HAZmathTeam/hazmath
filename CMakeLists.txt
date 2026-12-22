@@ -226,10 +226,6 @@ file(GLOB HAZMATH_C_SOURCES RELATIVE ${HAZMATH_SOURCE_DIR} CONFIGURE_DEPENDS
   ${HAZMATH_SOURCE_DIR}/src/utilities/*.inl)
 file(GLOB HAZMATH_CXX_SOURCES RELATIVE ${HAZMATH_SOURCE_DIR} CONFIGURE_DEPENDS
   ${HAZMATH_SOURCE_DIR}/src/amr/*.cpp)
-file(GLOB HAZMATH_HAZNICS_SOURCES RELATIVE ${HAZMATH_SOURCE_DIR} 
-  ${HAZMATH_SOURCE_DIR}/src/haznics/*.c)
-file(GLOB HAZMATH_SWIG_SOURCES RELATIVE ${HAZMATH_SOURCE_DIR} 
-  ${HAZMATH_SOURCE_DIR}/src/haznics/*.i)
 
 file(GLOB HAZMATH_F_SOURCES RELATIVE ${HAZMATH_SOURCE_DIR} 
   ${HAZMATH_SOURCE_DIR}/src/amr/*.f) 
@@ -376,48 +372,6 @@ if (USE_FFTW3)
 endif(USE_FFTW3)
 
 ##################################################################
-# For HAZNICS: we here require Python and SWIG
-##################################################################
-if (USE_HAZNICS)
-  set(CMAKE_MODULE_PATH "${HAZMATH_SOURCE_DIR}/cmake.modules")
-  
-  message(STATUS "Checking for package dependencies for 'HAZNICS'")
-  find_package(Python 3.5 REQUIRED COMPONENTS Interpreter Development NumPy)
-  ## if you are The Special uncomment the line below to have python 3.5 below:
-  ## find_package(Python 3.5 EXACT REQUIRED COMPONENTS Interpreter Development NumPy)
-  
-  if(Python_Development_FOUND)
-    message(STATUS "Python Libs found: ${Python_LIBRARIES} version=${Python_VERSION_MAJOR}.${Python_VERSION_MINOR}")
-    include_directories(${Python_INCLUDE_DIRS})
-  endif(Python_Development_FOUND)
-  
-  if(Python_NumPy_FOUND)
-    message(STATUS "Python NumPy found: ${Python_NumPy_VERSION}")
-    include_directories(${Python_NumPy_INCLUDE_DIRS})
-  endif(Python_NumPy_FOUND)
-  
-  message(STATUS "Checking for  'SWIG'")  
-  find_package(SWIG 4.0 COMPONENTS python)
-  if(SWIG_FOUND)
-    message(STATUS "SWIG found: ${SWIG_EXECUTABLE}")
-  endif()  
-  # Set initial values
-  set(HAZNICS_INCLUDE_DIRS ${HAZMATH_SOURCE_DIR}/include)
-  set(HAZNICS_LIBRARIES "")
-  set (HAZNICS_FOUND FALSE)
-  if(SWIG_FOUND AND Python_FOUND AND Python_NumPy_FOUND)
-    include (UseSWIG)
-    set (HAZNICS_FOUND TRUE)
-    set(HAZNICS_LIBRARIES ${HAZNICS_INCLUDE_DIRS} ${Python_INCLUDE_DIRS})
-    set(HAZNICS_LIBRARIES ${HAZNICS_LIBRARIES} ${Python_LIBRARIES})
-    set(HAZNICS_INCLUDE_DIRS ${HAZNICS_INCLUDE_DIRS} ${SWIG_INCLUDE_DIRS})
-    set(HAZNICS_LIBRARIES ${HAZNICS_LIBRARY} ${SWIG_LIBRARIES})
-    add_definitions("-DWITH_HAZNICS=1")
-  else()
-    message(WARNING " HAZNICS was requested but not supported!")
-  endif()
-endif(USE_HAZNICS)
-##################################################################
 # For Doxygen
 ##################################################################
 # target generating the HAZMATH documentation with doxygen
@@ -558,9 +512,9 @@ if(SKBUILD)
 endif()
 
 # install libhazmath
-# The in-tree library and the haznics module have the configured install
+# The in-tree library has the configured install
 # directory compiled in (rpath), so "cmake --install --prefix" cannot move them.
-if(NOT HAZMATH_RELOCATABLE_INSTALL OR USE_HAZNICS)
+if(NOT HAZMATH_RELOCATABLE_INSTALL)
   install(CODE "
     if(NOT CMAKE_INSTALL_PREFIX STREQUAL \"${CMAKE_INSTALL_PREFIX}\")
       message(FATAL_ERROR \"HAZmath was configured to install into ${CMAKE_INSTALL_PREFIX}; \"
@@ -587,8 +541,8 @@ else()
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-  # hazmath.h and the headers it includes (haznics_add.h and mex.h are
-  # only included for the SWIG and MATLAB builds)
+  # hazmath.h and the headers it includes (mex.h is only included
+  # for the MATLAB build)
   set(HAZMATH_PUBLIC_HEADERS hazmath.h macro.h mesh.h amr.h sparse.h dense.h
     vec.h fem.h solver.h nonlinear.h timestep.h param.h eigen.h graphs.h)
   list(TRANSFORM HAZMATH_PUBLIC_HEADERS PREPEND "${HAZMATH_SOURCE_DIR}/include/")
@@ -616,76 +570,4 @@ else()
 
 endif()
 
-if (USE_HAZNICS)
-  if(HAZNICS_FOUND)
-    #    add_library(haznics ${HAZMATH_LIBRARY_TYPE} ${HAZMATH_HAZNICS_SOURCES} ${HAZMATH_HAZNICS_HEADERS}) 
-    set (CMAKE_C_FLAGS_${CMAKE_BUILD_TYPE} 
-      "${CMAKE_C_FLAGS_${CMAKE_BUILD_TYPE}} -fPIC")	 
-    set (CMAKE_CXX_FLAGS_${CMAKE_BUILD_TYPE} 
-      "${CMAKE_CXX_FLAGS_${CMAKE_CBUILD_TYPE}} -fPIC")
-    set (UseSWIG_TARGET_NAME_PREFERENCE STANDARD)
-    set (UseSWIG_MODULE_VERSION "2")
-    set(CMAKE_SWIG_OUTDIR "${HAZMATH_SOURCE_DIR}/swig_files") # (swig -outdir option).
-    message(STATUS
-      " INFO: SWIG Lib Dir=${CMAKE_SWIG_OUTDIR}")
-    set(SWIG_OUTFILE_DIR "${CMAKE_SWIG_OUTDIR}")
-    swig_add_library(haznics
-                 LANGUAGE python
-                 TYPE SHARED
-		 OUTPUT_DIR  "${CMAKE_SWIG_OUTDIR}"
-		 OUTFILE_DIR "${CMAKE_SWIG_OUTDIR}"
-                 SOURCES "${HAZMATH_SWIG_SOURCES}")
-    add_custom_target(haznics_headers ALL ./headmk_haznics.sh "${HAZMATH_SOURCE_DIR}"
-      DEPENDS ${HAZMATH_HAZNICS_SOURCES}
-      WORKING_DIRECTORY "${HAZMATH_SOURCE_DIR}/haz_shutils"
-      COMMENT 
-      "HAZMATH: Autogenerating header file C functions for haznics/swig..."
-      VERBATIM)
-    add_library(haznics_helper  "${HAZMATH_HAZNICS_SOURCES}")
-    add_dependencies(headers haznics_headers)
-    # both compile code that includes the generated hazmath.h; with the
-    # Makefile and VS generators SWIG itself runs in haznics_swig_compilation
-    add_dependencies(haznics_helper headers)
-    add_dependencies(haznics headers)
-    if(TARGET haznics_swig_compilation)
-      add_dependencies(haznics_swig_compilation headers)
-    endif()
-#    add_dependencies(haznics_helper haznics_headers)
-    set_property(TARGET haznics PROPERTY SWIG_INCLUDE_DIRECTORIES ${HAZMATH_SOURCE_DIR}/include)
-    # UseSWIG already passes -python; -py3 was removed in SWIG 4.1
-    if(SWIG_VERSION VERSION_LESS "4.1")
-      set_property(TARGET haznics PROPERTY SWIG_COMPILE_OPTIONS -py3 )
-    endif()
-    set(LIBS_TO_LINK "haznics_helper")
-    LIST(APPEND LIBS_TO_LINK "hazmath")
-     if (LAPACK_FOUND)
-      LIST(APPEND LIBS_TO_LINK "lapack")
-    endif(LAPACK_FOUND)
-    if (SUITESPARSE_FOUND)
-      LIST(APPEND LIBS_TO_LINK ${SUITESPARSE_LIBRARIES})
-    endif(SUITESPARSE_FOUND)
-     if (HDF5_FOUND)
-      LIST(APPEND LIBS_TO_LINK ${HDF5_LIBRARY_NAME})
-    endif(HDF5_FOUND)
-     if (FFTW3_FOUND)
-      LIST(APPEND LIBS_TO_LINK ${FFTW3_LIBRARY_NAME})
-    endif(FFTW3_FOUND)
-    LIST(APPEND LIBS_TO_LINK ${Python_LIBRARIES})
-    message(STATUS " ADDITIONAL_LIBS_TO_LINK=${LIBS_TO_LINK}" )
-    target_link_libraries(haznics "${LIBS_TO_LINK}")
-#MAKE_SWIG_FLAGS can be used to add special flags to all swig calls.
-#SWIG_MODULE_haznics_EXTRA_DEPS property
-
-    if(HAZMATH_RELOCATABLE_INSTALL)
-      # the module stays in the source tree; point it at the installed libhazmath
-      set_target_properties(haznics PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}")
-    endif()
-    install(TARGETS haznics 
-      LIBRARY DESTINATION "${CMAKE_SWIG_OUTDIR}"
-      RUNTIME DESTINATION "${CMAKE_SWIG_OUTDIR}"
-      ARCHIVE DESTINATION "${CMAKE_SWIG_OUTDIR}")
-  else(HAZNICS_FOUND)
-    message(WARNING  "HAZNICS not found or not requested!")
-  endif(HAZNICS_FOUND)
-endif(USE_HAZNICS)
 

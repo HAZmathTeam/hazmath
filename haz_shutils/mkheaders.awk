@@ -35,9 +35,6 @@ BEGIN {
   print "#include <time.h>"
   print "#include <unistd.h>"
   print "#include <assert.h>"
-  print "#if WITH_HAZNICS"
-  print "#include <Python.h>"
-  print "#endif"
   print "// Internal Includes"
   print "#include \"macro.h\""
   print "#include \"mesh.h\""
@@ -55,9 +52,6 @@ BEGIN {
   print "// Special Includes"
   print "#if WITH_MATLAB"
   print "#include \"mex.h\""
-  print "#endif"
-  print "#if WITH_HAZNICS"
-  print "#include \"haznics_add.h\""
   print "#endif"
 }
 

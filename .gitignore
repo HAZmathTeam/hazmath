@@ -1,7 +1,9 @@
 BUILD_HAZ/
 lib/
 include/hazmath.h
+# made by the SWIG build of older versions
 include/haznics_add.h
+swig_files/
 include/haz_int.h
 haz_docs/html_docs
 haz_docs/tex_docs
@@ -21,7 +23,6 @@ haz_docs/tex_docs/*.*
 .DS_Store
 .*/
 .*
-swig_files/
 cbc.block/
 fenics_ii/
 quadpy/
@@ -43,9 +44,9 @@ examples/fractures/LS/matrix_structure3.dat
 examples/fractures/LS/matrix_structure2.dat
 examples/fractures/LS/matrix_structure1.dat
 
-examples/haznics/*.pvd
-examples/haznics/*.vtu
-examples/haznics/results/
+examples/haznicsx/*.pvd
+examples/haznicsx/*.vtu
+examples/haznicsx/results/
 examples/xd_1d_models/input/solver.input
 .vscode/
 # CI and formatting configuration
@@ -87,7 +88,7 @@ examples/basic_elliptic_adaptive/doc/
 # scaffolding
 examples/amg_classical/test_*.py
 examples/amr_grids/view_dgs_geometric.py
-examples/haznics/venv.txt
+examples/haznicsx/venv.txt
 examples/amg_classical/ua_amg.c
 examples/amg_classical/vg_aw.c
 examples/amg_classical/vg_small.c

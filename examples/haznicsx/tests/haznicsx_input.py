@@ -1,5 +1,5 @@
 """
-\file examples/haznics/tests/haznics_input.py
+\file examples/haznicsx/tests/haznicsx_input.py
 Reads a HAZmath input file (e.g. input.dat) for the haznicsx tests.
 
 haznicsx (the nanobind module) has no input_param struct; this reads the

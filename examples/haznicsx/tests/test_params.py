@@ -1,8 +1,8 @@
 """
-\file examples/haznics/tests/test_params.py
+\file examples/haznicsx/tests/test_params.py
 haznicsx (nanobind) version: the parameters are haznicsx.AMGParam. The SWIG
 module's input_param has no haznicsx counterpart; the AMG entries of
-input.dat are read with haznics_input.py.
+input.dat are read with haznicsx_input.py.
 
 Run from this directory:
     python3 test_params.py
@@ -10,7 +10,7 @@ Run from this directory:
 import haznicsx
 from haznicsx import AMGParam
 
-from haznics_input import amg_param_from_input, read_input
+from haznicsx_input import amg_param_from_input, read_input
 
 
 def print_param(param):

@@ -1,5 +1,5 @@
 """
-\file examples/haznics/tests/test_blockmat.py
+\file examples/haznicsx/tests/test_blockmat.py
 dolfinx + haznicsx (nanobind) version.
 
 haznicsx has no block_dCSRmat; a 2x2 block matrix [[A, A], [A, A]] is built

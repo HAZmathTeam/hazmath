@@ -1,6 +1,6 @@
 """
-\file examples/haznics/poisson_dolfinx.py
-dolfinx version of examples/haznics/poisson.py with an explicit PETSc KSP
+\file examples/haznicsx/poisson_dolfinx.py
+dolfinx version of examples/haznicsx/poisson.py with an explicit PETSc KSP
 (no LinearProblem, no options database).
 
 We solve

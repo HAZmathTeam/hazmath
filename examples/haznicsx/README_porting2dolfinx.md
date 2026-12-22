@@ -1,5 +1,8 @@
 # Porting the HAZniCS Poisson demo to dolfinx
 
+These notes are about the older SWIG module `haznics`; `README.md` says how to
+get that version. The demos here now use `haznicsx`.
+
 `poisson_dolfinx.py` is a dolfinx (0.11) version of `poisson.py`. It solves the
 same problem, -div(grad(u)) + u = sin(pi*x) on a 16x16x16 unit cube with P1
 elements and natural boundary conditions, with the same AMG parameters

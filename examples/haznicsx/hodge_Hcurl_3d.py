@@ -1,5 +1,5 @@
 """
-\file examples/haznics/hodge_Hcurl_3d.py
+\file examples/haznicsx/hodge_Hcurl_3d.py
 Created by Ana Budisa on 2021-09-03.
 Example copyright by bitbucket.org/fenics-apps/cbc.block.
 dolfinx + haznicsx (nanobind) version.

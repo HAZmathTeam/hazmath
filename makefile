@@ -80,10 +80,6 @@ ifeq ($(fftw3), yes)
 endif
 
 
-ifeq ($(haznics), yes)
-    CONFIG_FLAGS+=-DUSE_HAZNICS=$(haznics)
-#    CONFIG_FLAGS+=-DHAZNICS_DIR=$(haznics_dir)
-endif
 
 ifeq ($(doxygen),yes)
     CONFIG_FLAGS+=-DUSE_DOXYGEN=$(doxygen)
@@ -163,7 +159,6 @@ uninstall:
 distclean:
 	@-rm -rf $(build_dir)
 	@-rm -rf ./lib/*	
-	@-rm -rf ./swig_files/*	
 	@-find . -name '*~' -exec rm {} \;
 
 help:
