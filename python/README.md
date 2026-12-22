@@ -2,7 +2,11 @@
 
 HAZmath preconditioners for [DOLFINx](https://github.com/FEniCS/dolfinx) and
 [PETSc](https://petsc.org), the successor of the SWIG-based `haznics` module
-for legacy FEniCS.
+for legacy FEniCS. The old module is in the branch `haznics-swigs`:
+
+```bash
+git clone -b haznics-swigs https://github.com/HAZmathTeam/hazmath.git hazmath-swig
+```
 
 It provides:
 

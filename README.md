@@ -24,7 +24,7 @@ Our aim is to provide a basic tool, which can be used to tackle specific problem
 
 2. **Solvers:** Unsmoothed Aggregation Algebraic Multigrid Methods (UA-AMG); Preconditioned Krylov subspace methods.
 
-3. **HAZNICS:** Collaboration with Simula; Interface with Python and use of HAZMATH solvers in applications modeled by [FEniCS](https://fenicsproject.org/) finite element libraries. The SWIG module `haznics` for legacy FEniCS is in older versions, see [how to get it](examples/haznicsx/README.md#the-older-version-with-swig-and-fenics).
+3. **HAZNICS:** Collaboration with Simula; Interface with Python and use of HAZMATH solvers in applications modeled by [FEniCS](https://fenicsproject.org/) finite element libraries. The SWIG module `haznics` for legacy FEniCS is in the branch `haznics-swigs`: `git clone -b haznics-swigs https://github.com/HAZmathTeam/hazmath.git hazmath-swig`, see [how to install it](examples/haznicsx/README.md#the-older-version-with-swig-and-fenics).
 
 4. **haznicsx:** Python package with HAZMATH preconditioners for [DOLFINx](https://github.com/FEniCS/dolfinx) and [PETSc](https://petsc.org), the successor of the SWIG-based HAZNICS module for legacy FEniCS: AMG and fractional AMG, and HX (auxiliary space) preconditioners for H(curl) and H(div) in 2D and 3D, usable as petsc4py preconditioners or on their own. See [python/README.md](python/README.md).
 

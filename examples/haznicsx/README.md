@@ -58,14 +58,14 @@ The library tests of haznicsx are in `python/tests` (`python3 -m pytest python/t
 
 ### The older version with SWIG and FEniCS
 Up to December 2026 HAZmath had a SWIG module, `haznics`, and these demos used
-it with legacy FEniCS and cbc.block. The last version with it is
-commit `e1dbb877`. To get it in a separate directory:
+it with legacy FEniCS and cbc.block. That version is in the
+branch `haznics-swigs`. To get it in a separate directory:
 ```
-git clone https://github.com/HAZmathTeam/hazmath.git hazmath-swig
+git clone -b haznics-swigs https://github.com/HAZmathTeam/hazmath.git hazmath-swig
 cd hazmath-swig
-git checkout e1dbb877
 ```
-(or, in a clone you already have, `git worktree add ../hazmath-swig e1dbb877`.)
+(or, in a clone you already have, `git fetch` and
+`git worktree add ../hazmath-swig haznics-swigs`.)
 
 It needs SWIG >= 4.0, CMake, a C and a Fortran compiler, the Python headers and
 numpy, SuiteSparse and LAPACK. Then, in bash, from `hazmath-swig`:
