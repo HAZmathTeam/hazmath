@@ -2697,7 +2697,9 @@ INT linear_solver_bdcsr_krylov_block_2(block_dCSRmat *A,
     for (i=0; i<2; i++){
 
         dcsr_trans(&A_diag[i], &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
         dcsr_cp(&A_tran, &A_diag[i]);
+#endif
 
         if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block: \n", (long long )i);
         LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
@@ -2904,7 +2906,9 @@ INT linear_solver_bdcsr_krylov_block_3(block_dCSRmat *A,
         for (i=0; i<3; i++){
 
             dcsr_trans(&A_diag[i], &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
             dcsr_cp(&A_tran, &A_diag[i]);
+#endif
 
             if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block:\n", (long long )i);
             LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
@@ -3106,7 +3110,9 @@ INT linear_solver_bdcsr_krylov_block_4(block_dCSRmat *A,
         for (i=0; i<4; i++){
 
             dcsr_trans(&A_diag[i], &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
             dcsr_cp(&A_tran, &A_diag[i]);
+#endif
 
             if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block:\n", (long long )i);
             LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
@@ -3308,7 +3314,9 @@ INT linear_solver_bdcsr_krylov_block_5(block_dCSRmat *A,
         for (i=0; i<5; i++){
 
             dcsr_trans(&A_diag[i], &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
             dcsr_cp(&A_tran, &A_diag[i]);
+#endif
 
             if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block:\n", (long long )i);
             LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
@@ -3522,7 +3530,9 @@ INT linear_solver_bdcsr_krylov_block(block_dCSRmat *A,
   for (i=0; i<nb; i++){
 
     dcsr_trans(&A_diag[i], &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
     dcsr_cp(&A_tran, &A_diag[i]);
+#endif
 
     if ( prtlvl > PRINT_NONE ) printf("Factorization for %lld-th diagonal block:\n", (long long )i);
     LU_diag[i] = hazmath_factorize(&A_diag[i], 0, prtlvl);
@@ -4893,7 +4903,9 @@ INT linear_solver_bdcsr_krylov_metric_amg(block_dCSRmat    *A,
         // Need to sort the diagonal blocks for UMFPACK format
         dCSRmat A_tran;
         dcsr_trans(&schwarz_data.A, &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
         dcsr_cp(&A_tran, &schwarz_data.A);
+#endif
         if ( prtlvl > PRINT_NONE ) printf("Factorization for the interface block:\n");
         LU_data[0] = hazmath_factorize(&schwarz_data.A, 0, prtlvl);
         dcsr_free(&A_tran);
@@ -4913,10 +4925,14 @@ INT linear_solver_bdcsr_krylov_metric_amg(block_dCSRmat    *A,
         schwarz_data_init(&schwarz_data);
     }
 
+    // zeroed before the goto: FINISHED frees its members, and the
+    // preconditioners test perm.val
+    precond_data_bdcsr precdata;
+    memset(&precdata, 0, sizeof(precond_data_bdcsr));
+    precdata.LU_data = LU_data;
 
     if (status < 0) goto FINISHED;
 
-    precond_data_bdcsr precdata;
     precdata.print_level = amgparam->print_level;
     precdata.maxit = amgparam->maxit;
     precdata.tol = amgparam->tol;
@@ -5276,7 +5292,9 @@ INT linear_solver_bdcsr_krylov_metric_amg_minimal(block_dCSRmat *AA,
         // Need to sort the diagonal blocks for UMFPACK format
         dCSRmat A_tran;
         dcsr_trans(&schwarz_data.A, &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
         dcsr_cp(&A_tran, &schwarz_data.A);
+#endif
         if ( prtlvl > PRINT_NONE ) printf("Factorization for the interface block:\n");
         LU_data[0] = hazmath_factorize(&schwarz_data.A, 0, prtlvl);
         dcsr_free(&A_tran);
@@ -5304,9 +5322,14 @@ INT linear_solver_bdcsr_krylov_metric_amg_minimal(block_dCSRmat *AA,
         ivec_free(&seeds_flag);
     }
 
+    // zeroed before the goto: FINISHED frees its members, and the
+    // preconditioners test perm.val
+    precond_data_bdcsr precdata;
+    memset(&precdata, 0, sizeof(precond_data_bdcsr));
+    precdata.LU_data = LU_data;
+
     if (status < 0) goto FINISHED;
 
-    precond_data_bdcsr precdata;
     precdata.print_level = amgparam->print_level;
     precdata.maxit = amgparam->maxit;
     precdata.tol = amgparam->tol;

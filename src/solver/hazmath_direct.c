@@ -852,6 +852,21 @@ void *run_hazmath_factorize(dCSRmat *A, INT print_level,	\
   U->nnz=U->IA[U->row];
   //
   numeric_factor_gen(is_sym,&AU,&AL,U,L,&adiag,dinv);
+  // dinv has the inverses of the pivots: the first one that is not
+  // finite is where the elimination broke down.
+  for(INT i=0;i<n;++i){
+    if(!isfinite(dinv->val[i])){
+      INT irow=((perm->val!=NULL) && perm->row) ? perm->val[i] : i;
+      fflush(stdout);
+      fprintf(stderr,"\n%%%%%% ERROR(%s): %s pivot at elimination step %lld of %lld (row %lld of A, counting from 0).\n" \
+	      "%%%%%% Partial pivoting is not implemented yet in the HAZmath direct solver.\n" \
+	      "%%%%%% For such matrices (e.g. Stokes and other saddle point problems) use UMFPACK:\n" \
+	      "%%%%%%   build HAZmath with suitesparse=yes. Exiting...\n\n", \
+	      __FUNCTION__,isnan(dinv->val[i]) ? "NaN" : "zero", \
+	      (long long )(i+1),(long long )n,(long long )irow);
+      exit(ERROR_DATA_ZERODIAG);
+    }
+  }
   dcsr_free(&AU);
   dcsr_free(&AL);
   dvec_free(&adiag);

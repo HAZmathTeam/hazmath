@@ -520,6 +520,7 @@ NB_MODULE(_haznicsx, m)
   def_field(amg_param, fields, "polynomial_degree",
             &AMG_param::polynomial_degree);
   def_field(amg_param, fields, "coarse_solver", &AMG_param::coarse_solver);
+  def_field(amg_param, fields, "is_sym", &AMG_param::is_sym);
   def_field(amg_param, fields, "coarse_scaling", &AMG_param::coarse_scaling);
   def_field(amg_param, fields, "amli_degree", &AMG_param::amli_degree);
   def_field(amg_param, fields, "nl_amli_krylov_type",

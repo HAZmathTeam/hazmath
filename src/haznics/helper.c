@@ -2001,7 +2001,9 @@ precond* create_precond_metric_amg(block_dCSRmat *Ablock,
         // Need to sort the diagonal blocks for UMFPACK format
         dCSRmat A_tran;
         dcsr_trans(&(schwarz_data->A), &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
         dcsr_cp(&A_tran, &(schwarz_data->A));
+#endif
         if ( prtlvl > PRINT_NONE ) printf("Factorization for the interface block:\n");
         LU_data[0] = hazmath_factorize(&(schwarz_data->A), 0, prtlvl);
         dcsr_free(&A_tran);

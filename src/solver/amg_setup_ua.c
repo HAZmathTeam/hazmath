@@ -1483,7 +1483,9 @@ static SHORT amg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
 				      mgl[lvl].A.row,	\
 				      mgl[lvl].A.nnz);
             dcsr_transz(&mgl[lvl].A, NULL, &A_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
             dcsr_cp(&A_tran, &mgl[lvl].A);
+#endif
             dcsr_free(&A_tran);
             mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, param->is_sym, 0);
             break;
@@ -1733,7 +1735,9 @@ static SHORT amg_setup_smoothP_smoothR(AMG_data *mgl,
       // It is equivalent to do transpose and then sort
       //     fasp_dcsr_trans(&mgl[lvl].A, &Ac_tran);
       //     fasp_dcsr_sort(&Ac_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
       dcsr_cp(&Ac_tran, &mgl[lvl].A);
+#endif
       dcsr_free(&Ac_tran);
       mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, param->is_sym, 0);
       break;
@@ -1974,7 +1978,9 @@ static SHORT famg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
             // It is equivalent to do transpose and then sort
             //     fasp_dcsr_trans(&mgl[lvl].A, &Ac_tran);
             //     fasp_dcsr_sort(&Ac_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
             dcsr_cp(&Ac_tran, &mgl[lvl].A);
+#endif
             dcsr_free(&Ac_tran);
             mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, param->is_sym, 0);
             break;
@@ -2210,7 +2216,9 @@ static SHORT famg_setup_smoothP_smoothR(AMG_data *mgl,
             // It is equivalent to do transpose and then sort
             //     fasp_dcsr_trans(&mgl[lvl].A, &Ac_tran);
             //     fasp_dcsr_sort(&Ac_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
             dcsr_cp(&Ac_tran, &mgl[lvl].A);
+#endif
             dcsr_free(&Ac_tran);
             mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, param->is_sym, 0);
             break;
@@ -2427,7 +2435,9 @@ static SHORT amg_setup_unsmoothP_unsmoothR_bsr(AMG_data_bsr   *mgl,
 				      mgl[lvl].Ac.row,	\
 				      mgl[lvl].Ac.nnz);
             dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
             dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
+#endif
             dcsr_free(&Ac_tran);
             mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, param->is_sym, 0);
             break;
@@ -2682,7 +2692,9 @@ static SHORT amg_setup_general_bdcsr(AMG_data_bdcsr *mgl,
       mgl[lvl].Ac = bdcsr_2_dcsr(&mgl[lvl].A);
       dCSRmat Ac_tran=dcsr_create(mgl[lvl].Ac.col,mgl[lvl].Ac.row,mgl[lvl].Ac.nnz);
       dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
       dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
+#endif
       dcsr_free(&Ac_tran);
       mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, param->is_sym, 0);
       break;
@@ -2897,7 +2909,9 @@ static SHORT amg_setup_bdcsr_metric(AMG_data_bdcsr *mgl,
             mgl[lvl].Ac = bdcsr_2_dcsr(&mgl[lvl].A);
 	    dCSRmat Ac_tran=dcsr_create(mgl[lvl].Ac.col,mgl[lvl].Ac.row,mgl[lvl].Ac.nnz);
             dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
+#if WITH_SUITESPARSE // UMFPACK takes A^T (CSC); the HAZmath solver takes A
             dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
+#endif
             dcsr_free(&Ac_tran);
             mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, param->is_sym, 0);
             break;
