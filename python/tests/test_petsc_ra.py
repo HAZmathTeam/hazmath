@@ -200,7 +200,8 @@ def test_ra_pc_parallel_rejected(p1_1d, petsc_matrix):
     pc = ksp.getPC()
     pc.setType("python")
     pc.setPythonContext(haznicsx.HazmathRA(haznicsx.csr_from_scipy(M), 0.5, scaling_a=1.0))
-    with pytest.raises(PETSc.Error):
+    # older petsc4py (e.g. 3.19) passes the ValueError on unwrapped ---ltz
+    with pytest.raises((PETSc.Error, ValueError)):
         ksp.setUp()
     ksp.destroy()
     A_world.destroy()

@@ -143,7 +143,8 @@ def test_hx_pc_parallel_rejected():
     pc = ksp.getPC()
     pc.setType("python")
     pc.setPythonContext(context("curl", V))
-    with pytest.raises(PETSc.Error):
+    # older petsc4py (e.g. 3.19) passes the ValueError on unwrapped ---ltz
+    with pytest.raises((PETSc.Error, ValueError)):
         ksp.setUp()
     ksp.destroy()
     A.destroy()
