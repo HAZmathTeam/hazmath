@@ -137,8 +137,8 @@ amg_param = haznicsx.AMGParam.from_dict({"max_levels": 10, "print_level": 0,
 pc_sigma.setPythonContext(haznicsx.HazmathAMG(amg_param))
 
 # an approximate inverse of L = C*B: 40 Richardson iterations with
-# scale 1/|L|_inf
-omega = 1.0 / Lmat.norm(PETSc.NormType.INFINITY)
+# scale 1.5/|L|_inf (they converge for any scale below 2/|L|_inf)
+omega = 1.5 / Lmat.norm(PETSc.NormType.INFINITY)
 ksp_u.setType("richardson")
 PETSc.Options()[ksp_u.getOptionsPrefix() + "ksp_richardson_scale"] = omega
 ksp_u.setFromOptions()
