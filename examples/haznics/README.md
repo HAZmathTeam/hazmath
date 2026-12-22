@@ -12,6 +12,14 @@ python3 -c "import haznics; print(haznics.__file__)"
 The last line should print `.../hazmath-swig/swig_files/haznics.py`. In every new
 terminal, run `source setup.rc` again.
 
+The script installs [cbc.block](https://github.com/blocknics/cbc.block) and
+[baryrat](https://pypi.org/project/baryrat/) with pip. To install them yourself:
+```
+python3 -m pip install --user --no-deps "git+https://github.com/blocknics/cbc.block.git" baryrat
+```
+On Debian/Ubuntu, add `--break-system-packages`. Keep `--no-deps`: without it, pip
+also tries to install FEniCS.
+
 Run one example:
 ```
 python3 poisson.py
