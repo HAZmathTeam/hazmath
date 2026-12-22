@@ -79,13 +79,12 @@ void get_initial_mesh_ni(nested_it* ni, INT dim, INT init_ref_levels) {
   //   check_error(ERROR_DIM, __FUNCTION__);
   // }
 
-  // Get boundary codes and compute volumes of simplices TODO: LTZ check on scfinalize version
-  scfinalize_nofree(sc, (INT )1);
-  sc_vols(sc);
+  // Copy the finest mesh with its boundary codes to ni->sc; the hierarchy stays in sc
+  scfinalize(sc, ni->sc, (INT )1);
+  sc_vols(ni->sc);
 
-  // Build FEM data on the simplicial complex
-  sc_build_fem_data(sc);
-  ni->sc[0] = *sc;
+  // Build FEM data on the finest mesh
+  sc_build_fem_data(ni->sc);
 
   return;
 }
@@ -118,17 +117,22 @@ void ni_refine_mesh(nested_it* ni) {
     break;
   }
 
-  // Free the FEM data of the previous mesh; it is built again after the refinement
-  sc_free_fem_data(sc);
-
-  // Refine the grid once based on who's marked and convert to a mesh again
+  // Refine the grid once based on who's marked
   refine(1, sc, &marked);
-  scfinalize_nofree(sc, (INT )1);
-  sc_vols(sc);
+  ivec_free(&marked);
+  haz_scomplex_free(sctop);
 
-  // Build FEM data on the simplicial complex
-  sc_build_fem_data(sc);
-  ni->sc[0] = *sc;
+  // Free the previous mesh with its FEM data; the pointer ni->sc does not change
+  scomplex* sc_old = malloc(sizeof(scomplex));
+  *sc_old = ni->sc[0];
+  haz_scomplex_free(sc_old);
+
+  // Copy the finest mesh with its boundary codes to ni->sc; the hierarchy stays in sc
+  scfinalize(sc, ni->sc, (INT )1);
+  sc_vols(ni->sc);
+
+  // Build FEM data on the finest mesh
+  sc_build_fem_data(ni->sc);
 
   // Update the quadrature on the sc using same order as previous level
   ni->cq = get_quadrature(ni->sc, ni->cq->nq1d);
