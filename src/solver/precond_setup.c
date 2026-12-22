@@ -1,3 +1,11 @@
+/*! \file src/solver/precond_setup.c
+ *
+ * \brief Set up preconditioners (AMG, fractional AMG, metric AMG, HX, rational
+ *        approximation) without solving, and free them. Used by the solvers in
+ *        itsolver.c and by haznicsx.
+ *
+ * \note This was src/haznicsx/helper.c
+ */
 #include "hazmath.h"
 
 /*---------------------------------*/
@@ -12,6 +20,7 @@
  * \param MaxIt   Maximal number of iterations
  * \param relres  Relative residual
  *
+ * \author Ana Budisa
  */
 inline static REAL16 frac_inv(REAL16 x, REAL16 s1, REAL16 s2, REAL16 alpha, REAL16 beta)
 {
@@ -22,11 +31,69 @@ inline static REAL16 frac_inv(REAL16 x, REAL16 s1, REAL16 s2, REAL16 alpha, REAL
 
 /**/
 
+/**
+ * \fn static INT amg_setup_by_type(AMG_data *mgl, AMG_param *amgparam)
+ * \brief AMG setup chosen by amgparam->AMG_type: SA_AMG, otherwise UA AMG
+ *
+ * \return  SUCCESS, or a negative error code
+ */
+static INT amg_setup_by_type(AMG_data *mgl, AMG_param *amgparam)
+{
+    if (amgparam->AMG_type == SA_AMG) { // Smoothed Aggregation AMG
+        if ( amgparam->print_level > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
+        return amg_setup_sa(mgl, amgparam);
+    }
+    // Unsmoothed Aggregation AMG
+    if ( amgparam->print_level > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
+    return amg_setup_ua(mgl, amgparam);
+}
+
+/**
+ * \fn static AMG_data *amg_hierarchy(dCSRmat *A, AMG_param *amgparam, INT *status)
+ * \brief Copy A to the finest level of a new AMG hierarchy and set it up
+ *
+ * \note the hierarchy is returned also when the setup fails (*status < 0)
+ */
+static AMG_data *amg_hierarchy(dCSRmat *A, AMG_param *amgparam, INT *status)
+{
+    AMG_data *mgl = amg_data_create(amgparam->max_levels);
+    mgl[0].A = dcsr_create(A->row, A->col, A->nnz); dcsr_cp(A, &mgl[0].A);
+    mgl[0].b = dvec_create(A->row);
+    mgl[0].x = dvec_create(A->col);
+    *status = amg_setup_by_type(mgl, amgparam);
+    return mgl;
+}
+
+/**
+ * \fn static void precond_set_amg_cycle(precond *pc, const SHORT cycle_type)
+ * \brief Choose the function that applies the AMG cycle
+ */
+static void precond_set_amg_cycle(precond *pc, const SHORT cycle_type)
+{
+    switch (cycle_type) {
+
+        case AMLI_CYCLE: // AMLI cycle
+            pc->fct = precond_amli; break;
+        case NL_AMLI_CYCLE: // Nonlinear AMLI
+            pc->fct = precond_nl_amli; break;
+        case ADD_CYCLE: // additive cycle
+            pc->fct = precond_amg_add; break;
+        default: // V,W-Cycle
+            pc->fct = precond_amg; break;
+
+    }
+}
+
 /*---------------------------------*/
 /*--      Public Functions      --*/
 /*---------------------------------*/
 
 
+/**
+ * \brief Set up the AMG preconditioner for A (copied); free it with free_precond_amg
+ *
+ * \author Ana Budisa
+ */
 precond* create_precond_amg(dCSRmat *A, AMG_param *amgparam)
 {
 
@@ -35,7 +102,6 @@ precond* create_precond_amg(dCSRmat *A, AMG_param *amgparam)
     precond_data *pcdata = (precond_data*)calloc(1, sizeof(precond_data));
 
     const INT nnz = A->nnz, m = A->row, n = A->col;
-    short prtlvl = amgparam->print_level;
     INT      status = SUCCESS;
     REAL     setup_start, setup_end;
     pc->setup_time = 0.;
@@ -46,24 +112,7 @@ precond* create_precond_amg(dCSRmat *A, AMG_param *amgparam)
     mgl[0].b = dvec_create(n); mgl[0].x = dvec_create(n);
 
     // setup AMG
-    switch (amgparam->AMG_type) {
-
-        case UA_AMG: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl, amgparam);
-        break;
-
-        case SA_AMG: // Smoothed Aggregation AMG setup
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
-            status = amg_setup_sa(mgl, amgparam);
-        break;
-
-        default: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl, amgparam);
-        break;
-
-    }
+    status = amg_setup_by_type(mgl, amgparam);
 
     if (status < 0) {
         printf("\n In function create_precond: AMG data failed to set up \n");
@@ -88,28 +137,19 @@ precond* create_precond_amg(dCSRmat *A, AMG_param *amgparam)
     pcdata->mgl_data = mgl;
 
     pc->data = pcdata;
-    switch (amgparam->cycle_type) {
-
-        case V_CYCLE:
-            pc->fct = precond_amg; break;
-        case W_CYCLE:
-            pc->fct = precond_amg; break;
-        case AMLI_CYCLE:
-            pc->fct = precond_amli; break;
-        case NL_AMLI_CYCLE:
-            pc->fct = precond_nl_amli; break;
-        case ADD_CYCLE:
-            pc->fct = precond_amg_add; break;
-        default:
-            pc->fct = precond_amg; break;
-
-    }
+    precond_set_amg_cycle(pc, amgparam->cycle_type);
     get_time(&setup_end);
     pc->setup_time = setup_end - setup_start;
 
     return pc;
 }
 
+/**
+ * \brief Set up the fractional AMG preconditioner for A with mass matrix M (copied);
+ *        free it with free_precond_amg
+ *
+ * \author Ana Budisa
+ */
 precond* create_precond_famg(dCSRmat *A, dCSRmat *M, AMG_param *amgparam)
 {
 
@@ -185,6 +225,11 @@ precond* create_precond_famg(dCSRmat *A, dCSRmat *M, AMG_param *amgparam)
 }
 
 
+/**
+ * \brief Set up the rational approximation preconditioner; free it with free_precond_ra
+ *
+ * \author Ana Budisa
+ */
 precond* create_precond_ra(dCSRmat *A,
                            dCSRmat *M,
                            REAL s_frac_power,
@@ -444,6 +489,103 @@ precond* create_precond_ra(dCSRmat *A,
     return pc;
 }
 
+/**
+ * \fn precond* precond_hxcurl_setup(dCSRmat *Acurl, dCSRmat *Pcurl, dCSRmat *Grad,
+ *                                   SHORT prectype, SHORT smooth_iter, AMG_param *amgparam)
+ *
+ * \brief Set up the HX preconditioner for H(curl)
+ *
+ * \param Acurl        Pointer to the matrix (copied)
+ * \param Pcurl        Pointer to the interpolation from vector P1 (copied)
+ * \param Grad         Pointer to the discrete gradient (copied)
+ * \param prectype     PREC_HX_CURL_M: multiplicative; otherwise additive
+ * \param smooth_iter  Number of smoothing steps
+ * \param amgparam     Pointer to the AMG parameters, used as they are
+ *
+ * \return  Preconditioner, freed with free_precond_hxcurl; NULL if the AMG setup fails
+ *
+ * \author Ana Budisa
+ */
+precond* precond_hxcurl_setup(dCSRmat *Acurl,
+                              dCSRmat *Pcurl,
+                              dCSRmat *Grad,
+                              SHORT prectype,
+                              SHORT smooth_iter,
+                              AMG_param *amgparam)
+{
+    INT status = SUCCESS;
+    REAL setup_start, setup_end;
+    get_time(&setup_start);
+
+    // what is built is recorded in pcdata at once, so that a failed setup
+    // can free it
+    precond *pc = (precond*)calloc(1, sizeof(precond));
+    HX_curl_data *pcdata = (HX_curl_data*)calloc(1, sizeof(HX_curl_data));
+    pc->data = pcdata;
+
+    /*------------------------*/
+    /* setup vector Laplacian */
+    /*------------------------*/
+    pcdata->Pt_curl = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+    dcsr_trans(Pcurl, pcdata->Pt_curl);
+    pcdata->A_vgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+    dcsr_rap(pcdata->Pt_curl, Acurl, Pcurl, pcdata->A_vgrad);
+
+    pcdata->mgl_vgrad = amg_hierarchy(pcdata->A_vgrad, amgparam, &status);
+    if (status < 0) {
+        fprintf(stdout,"Unsuccessful AMG setup for vector Laplacian with status = %lld\n", (long long )status);
+        free_precond_hxcurl(pc);
+        return NULL;
+    }
+
+    /*------------------------*/
+    /* setup scalar Laplacian */
+    /*------------------------*/
+    pcdata->Gradt = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+    dcsr_trans(Grad, pcdata->Gradt);
+    pcdata->A_grad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+    dcsr_rap(pcdata->Gradt, Acurl, Grad, pcdata->A_grad);
+
+    pcdata->mgl_grad = amg_hierarchy(pcdata->A_grad, amgparam, &status);
+    if (status < 0) {
+        fprintf(stdout,"Unsuccessful AMG setup for scalar Laplacian with status = %lld\n", (long long )status);
+        free_precond_hxcurl(pc);
+        return NULL;
+    }
+
+    /*------------------------*/
+    // setup preconditioner, with its own copy of the parameters
+    AMG_param *amgparam2 = (AMG_param*)malloc(sizeof(AMG_param));
+    param_amg_init(amgparam2);
+    param_amg_cp(amgparam, amgparam2);
+    pcdata->amgparam_vgrad = amgparam2;
+    pcdata->amgparam_grad = amgparam2;
+
+    pcdata->smooth_type = 1;
+    pcdata->smooth_iter = smooth_iter;
+
+    pcdata->A = dcsr_create_p(Acurl->row, Acurl->col, Acurl->nnz); dcsr_cp(Acurl, pcdata->A);
+    pcdata->P_curl = dcsr_create_p(Pcurl->row, Pcurl->col, Pcurl->nnz); dcsr_cp(Pcurl, pcdata->P_curl);
+    pcdata->Grad = dcsr_create_p(Grad->row, Grad->col, Grad->nnz); dcsr_cp(Grad, pcdata->Grad);
+
+    pcdata->backup_r = (REAL*)calloc(Acurl->row, sizeof(REAL));
+    pcdata->w = (REAL*)calloc(Acurl->row, sizeof(REAL));
+
+    pc->fct = (prectype == PREC_HX_CURL_M) ? precond_hx_curl_multiplicative
+                                           : precond_hx_curl_additive;
+
+    get_time(&setup_end);
+    pc->setup_time = setup_end - setup_start;
+
+    return pc;
+}
+
+/**
+ * \brief precond_hxcurl_setup with one smoothing step and always the iterative solver
+ * on the coarsest grid; the caller's parameters are not changed.
+ *
+ * \author Ana Budisa
+ */
 precond* create_precond_hxcurl(dCSRmat *Acurl,
                                dCSRmat *Pcurl,
                                dCSRmat *Grad,
@@ -455,173 +597,129 @@ precond* create_precond_hxcurl(dCSRmat *Acurl,
         fprintf(stderr, "%s: the AMLI cycle is not supported by the HX preconditioners\n", __FUNCTION__);
         return NULL;
     }
-
-    precond *pc = (precond*)calloc(1, sizeof(precond));
-
-    HX_curl_data *pcdata = (HX_curl_data*)calloc(1, sizeof(HX_curl_data));
-
-    const SHORT prtlvl = amgparam->print_level;
-    const SHORT max_levels = amgparam->max_levels;
-    // always use iterative solver on coarsest grid; the setup uses a copy
-    // of the parameters, so the caller's are not changed
     AMG_param amgparam_local = *amgparam;
     amgparam_local.coarse_solver = 0;
-    amgparam = &amgparam_local;
+    return precond_hxcurl_setup(Acurl, Pcurl, Grad, prectype, 1, &amgparam_local);
+}
+
+/**
+ * \fn precond* precond_hxdiv_setup(dCSRmat *Adiv, dCSRmat *P_div, dCSRmat *Curl, dCSRmat *P_curl,
+ *                                  SHORT prectype, SHORT smooth_iter, AMG_param *amgparam)
+ *
+ * \brief Set up the HX preconditioner for H(div), in 3D and in 2D
+ *
+ * \param Adiv         Pointer to the matrix (copied)
+ * \param P_div        Pointer to the interpolation from vector P1 to H(div) (copied)
+ * \param Curl         Pointer to the discrete curl (copied)
+ * \param P_curl       Pointer to the interpolation from vector P1 to H(curl) (copied); NULL in 2D
+ * \param prectype     PREC_HX_DIV_M: multiplicative; otherwise additive
+ * \param smooth_iter  Number of smoothing steps
+ * \param amgparam     Pointer to the AMG parameters, used as they are
+ *
+ * \return  Preconditioner, freed with free_precond_hxdiv; NULL if the AMG setup fails
+ *
+ * \author Ana Budisa
+ */
+precond* precond_hxdiv_setup(dCSRmat *Adiv,
+                             dCSRmat *P_div,
+                             dCSRmat *Curl,
+                             dCSRmat *P_curl,
+                             SHORT prectype,
+                             SHORT smooth_iter,
+                             AMG_param *amgparam)
+{
+    INT status = SUCCESS;
+    INT nw = Adiv->row; // size of the work space
     REAL setup_start, setup_end;
-    pc->setup_time = 0.;
     get_time(&setup_start);
 
-    /*------------------------*/
-    /* Local Variables */
-    /*------------------------*/
-    INT status = SUCCESS;
+    // what is built is recorded in pcdata at once, so that a failed setup
+    // can free it
+    precond *pc = (precond*)calloc(1, sizeof(precond));
+    HX_div_data *pcdata = (HX_div_data*)calloc(1, sizeof(HX_div_data));
+    pc->data = pcdata;
 
-    /*------------------------*/
-    /* setup vector Laplacian */
-    /*------------------------*/
+    pcdata->Pt_div = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+    dcsr_trans(P_div, pcdata->Pt_div);
+    pcdata->Curlt = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+    dcsr_trans(Curl, pcdata->Curlt);
+    pcdata->A_divgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+    dcsr_rap(pcdata->Pt_div, Adiv, P_div, pcdata->A_divgrad);
 
-    // get transpose of P_curl
-    dCSRmat *Pt_curl = dcsr_create_p(Pcurl->col, Pcurl->row, Pcurl->nnz);
-    dcsr_trans(Pcurl, Pt_curl);
-
-    // get A_vgrad
-    dCSRmat *A_vgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
-    dcsr_rap(Pt_curl, Acurl, Pcurl, A_vgrad);
-
-    // initialize A, b, x for mgl_vgrad[0]
-    AMG_data *mgl_vgrad = amg_data_create(max_levels);
-    mgl_vgrad[0].A = dcsr_create(A_vgrad->row, A_vgrad->col, A_vgrad->nnz);
-    dcsr_cp(A_vgrad, &mgl_vgrad[0].A);
-    mgl_vgrad[0].b = dvec_create(A_vgrad->row);
-    mgl_vgrad[0].x = dvec_create(A_vgrad->col);
-
-    // setup AMG for vector Laplacian
-    switch (amgparam->AMG_type) {
-
-        case UA_AMG: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_vgrad, amgparam); break;
-
-        case SA_AMG: // Smoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
-            status = amg_setup_sa(mgl_vgrad, amgparam); break;
-
-        default: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_vgrad, amgparam); break;
-
-    }
-
-    if(status < 0)
+    if (P_curl == NULL) // 2D: scalar Laplacian
     {
-        fprintf(stdout,"Unsuccessful AMG setup for vector Laplacian with status = %lld\n", (long long )status);
-        // free what has been built so far
-        pcdata->Pt_curl = Pt_curl;
-        pcdata->A_vgrad = A_vgrad;
-        pcdata->mgl_vgrad = mgl_vgrad;
-        HX_curl_data_free(pcdata, TRUE);
-        free(pcdata); free(pc);
-        return 0;
+        pcdata->A_grad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+        dcsr_rap(pcdata->Curlt, Adiv, Curl, pcdata->A_grad);
+        pcdata->mgl_grad = amg_hierarchy(pcdata->A_grad, amgparam, &status);
     }
-
-    /*------------------------*/
-    /* setup scalar Laplacian */
-    /*------------------------*/
-
-    // get transpose of Grad
-    dCSRmat *Gradt = dcsr_create_p(Grad->col, Grad->row, Grad->nnz);
-    dcsr_trans(Grad, Gradt);
-
-    // get A_grad
-    dCSRmat *A_grad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
-    dcsr_rap(Gradt, Acurl, Grad, A_grad);
-
-    // initialize A, b, x for mgl_grad[0]
-    AMG_data *mgl_grad = amg_data_create(max_levels);
-    mgl_grad[0].A = dcsr_create(A_grad->row, A_grad->col, A_grad->nnz);
-    dcsr_cp(A_grad, &mgl_grad[0].A);
-    mgl_grad[0].b = dvec_create(A_grad->row);
-    mgl_grad[0].x = dvec_create(A_grad->col);
-
-    // setup AMG for scalar Laplacian
-    switch (amgparam->AMG_type) {
-
-        case UA_AMG: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_grad, amgparam);
-        break;
-
-        case SA_AMG: // Smoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
-            status = amg_setup_sa(mgl_grad, amgparam);
-        break;
-
-        default: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_grad, amgparam);
-        break;
-
-    }
-
-    if(status < 0)
+    else // 3D: vector Laplacian of the curl part
     {
-        fprintf(stdout,"Unsuccessful AMG setup for scalar Laplacian with status = %lld\n", (long long )status);
-        // free what has been built so far
-        pcdata->Pt_curl = Pt_curl;
-        pcdata->A_vgrad = A_vgrad;
-        pcdata->mgl_vgrad = mgl_vgrad;
-        pcdata->Gradt = Gradt;
-        pcdata->A_grad = A_grad;
-        pcdata->mgl_grad = mgl_grad;
-        HX_curl_data_free(pcdata, TRUE);
-        free(pcdata); free(pc);
-        return 0;
+        pcdata->Pt_curl = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+        dcsr_trans(P_curl, pcdata->Pt_curl);
+        pcdata->A_curl = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+        dcsr_rap(pcdata->Curlt, Adiv, Curl, pcdata->A_curl);
+        pcdata->A_curlgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
+        dcsr_rap(pcdata->Pt_curl, pcdata->A_curl, P_curl, pcdata->A_curlgrad);
+        pcdata->mgl_curlgrad = amg_hierarchy(pcdata->A_curlgrad, amgparam, &status);
+        nw += 2*pcdata->A_curl->row;
+    }
+    if (status < 0) {
+        fprintf(stdout,"Unsuccessful AMG setup for %s Laplacian with status = %lld\n",
+                P_curl ? "curlgrad" : "grad", (long long )status);
+        free_precond_hxdiv(pc);
+        return NULL;
     }
 
-    // copy amgparam (this is for swig)
+    // vector Laplacian of the div part
+    pcdata->mgl_divgrad = amg_hierarchy(pcdata->A_divgrad, amgparam, &status);
+    if (status < 0) {
+        fprintf(stdout,"Unsuccessful AMG setup for divgrad Laplacian with status = %lld\n", (long long )status);
+        free_precond_hxdiv(pc);
+        return NULL;
+    }
+
+    /*------------------------*/
+    // setup preconditioner, with its own copy of the parameters
     AMG_param *amgparam2 = (AMG_param*)malloc(sizeof(AMG_param));
     param_amg_init(amgparam2);
     param_amg_cp(amgparam, amgparam2);
-
-    /*------------------------*/
-    pcdata->A = dcsr_create_p(Acurl->row, Acurl->col, Acurl->nnz); dcsr_cp(Acurl, pcdata->A);
+    pcdata->amgparam_curlgrad = amgparam2;
+    pcdata->amgparam_divgrad = amgparam2;
+    pcdata->amgparam_grad = amgparam2;
 
     pcdata->smooth_type = 1;
-    pcdata->smooth_iter = 1;
+    pcdata->smooth_iter = smooth_iter;
 
-    pcdata->P_curl = dcsr_create_p(Pcurl->row, Pcurl->col, Pcurl->nnz); dcsr_cp(Pcurl, pcdata->P_curl);
-    pcdata->Pt_curl = Pt_curl;
-    pcdata->A_vgrad = A_vgrad;
-    pcdata->amgparam_vgrad = amgparam2;
-    pcdata->mgl_vgrad = mgl_vgrad;
-
-    pcdata->Grad = dcsr_create_p(Grad->row, Grad->col, Grad->nnz); dcsr_cp(Grad, pcdata->Grad);
-    pcdata->Gradt = Gradt;
-    pcdata->A_grad = A_grad;
-    pcdata->amgparam_grad = amgparam2;
-    pcdata->mgl_grad = mgl_grad;
-
-    pcdata->backup_r = (REAL*)calloc(Acurl->row, sizeof(REAL));
-    pcdata->w = (REAL*)calloc(Acurl->row, sizeof(REAL));
-
-    pc->data = pcdata;
-    switch (prectype) {
-
-        case PREC_HX_CURL_A:
-            pc->fct = precond_hx_curl_additive; break;
-        case PREC_HX_CURL_M:
-            pc->fct = precond_hx_curl_multiplicative; break;
-        default:
-            pc->fct = precond_hx_curl_additive; break;
-
+    pcdata->A = dcsr_create_p(Adiv->row, Adiv->col, Adiv->nnz); dcsr_cp(Adiv, pcdata->A);
+    pcdata->P_div = dcsr_create_p(P_div->row, P_div->col, P_div->nnz); dcsr_cp(P_div, pcdata->P_div);
+    pcdata->Curl = dcsr_create_p(Curl->row, Curl->col, Curl->nnz); dcsr_cp(Curl, pcdata->Curl);
+    if (P_curl) {
+        pcdata->P_curl = dcsr_create_p(P_curl->row, P_curl->col, P_curl->nnz);
+        dcsr_cp(P_curl, pcdata->P_curl);
     }
+
+    pcdata->backup_r = (REAL*)calloc(Adiv->row, sizeof(REAL));
+    pcdata->w = (REAL*)calloc(nw, sizeof(REAL));
+
+    if (P_curl == NULL) // 2D
+        pc->fct = (prectype == PREC_HX_DIV_M) ? precond_hx_div_multiplicative_2D
+                                              : precond_hx_div_additive_2D;
+    else // 3D
+        pc->fct = (prectype == PREC_HX_DIV_M) ? precond_hx_div_multiplicative
+                                              : precond_hx_div_additive;
+
     get_time(&setup_end);
     pc->setup_time = setup_end - setup_start;
-
 
     return pc;
 }
 
+/**
+ * \brief precond_hxdiv_setup with one smoothing step and always the iterative solver
+ * on the coarsest grid; the caller's parameters are not changed.
+ *
+ * \author Ana Budisa
+ */
 precond* create_precond_hxdiv_3D(dCSRmat *Adiv,
                                  dCSRmat *P_div,
                                  dCSRmat *Curl,
@@ -634,175 +732,16 @@ precond* create_precond_hxdiv_3D(dCSRmat *Adiv,
         fprintf(stderr, "%s: the AMLI cycle is not supported by the HX preconditioners\n", __FUNCTION__);
         return NULL;
     }
-
-    precond *pc = (precond*)calloc(1, sizeof(precond));
-
-    HX_div_data *pcdata = (HX_div_data*)calloc(1, sizeof(HX_div_data));
-
-    const SHORT prtlvl = amgparam->print_level;
-    const SHORT max_levels = amgparam->max_levels;
-    // always use iterative solver on coarsest grid; the setup uses a copy
-    // of the parameters, so the caller's are not changed
     AMG_param amgparam_local = *amgparam;
     amgparam_local.coarse_solver = 0;
-    amgparam = &amgparam_local;
-    REAL setup_start, setup_end;
-    pc->setup_time = 0.;
-    get_time(&setup_start);
-
-    /*------------------------*/
-    /* Local Variables */
-    /*------------------------*/
-    INT  status = SUCCESS;
-
-    /*------------------------*/
-    /* setup vector Laplacian */
-    /*------------------------*/
-    // get transpose of P_curl
-    dCSRmat *Pt_curl = dcsr_create_p(P_curl->col, P_curl->row, P_curl->nnz);
-    dcsr_trans(P_curl, Pt_curl);
-    // get transpose of P_div
-    dCSRmat *Pt_div = dcsr_create_p(P_div->col, P_div->row, P_div->nnz);
-    dcsr_trans(P_div, Pt_div);
-    // get transpose of Curl
-    dCSRmat *Curlt = dcsr_create_p(Curl->col, Curl->row, Curl->nnz);
-    dcsr_trans(Curl, Curlt);
-
-    // get A_curl
-    dCSRmat *A_curl = (dCSRmat*)calloc(1, sizeof(dCSRmat));
-    dcsr_rap(Curlt, Adiv, Curl, A_curl);
-    // get A_curlgrad
-    dCSRmat *A_curlgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
-    dcsr_rap(Pt_curl, A_curl, P_curl, A_curlgrad);
-    // get A_divgrad
-    dCSRmat *A_divgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
-    dcsr_rap(Pt_div, Adiv, P_div, A_divgrad);
-
-    // initialize A, b, x for mgl_curlgrad[0]
-    AMG_data *mgl_curlgrad = amg_data_create(max_levels);
-    mgl_curlgrad[0].A = dcsr_create(A_curlgrad->row, A_curlgrad->col, A_curlgrad->nnz);
-    dcsr_cp(A_curlgrad, &mgl_curlgrad[0].A);
-    mgl_curlgrad[0].b = dvec_create(A_curlgrad->row);
-    mgl_curlgrad[0].x = dvec_create(A_curlgrad->col);
-
-    // setup AMG for vector Laplacian
-    switch (amgparam->AMG_type) {
-
-        case UA_AMG: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_curlgrad, amgparam); break;
-
-        case SA_AMG: // Smoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
-            status = amg_setup_sa(mgl_curlgrad, amgparam); break;
-
-        default: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_curlgrad, amgparam); break;
-
-    }
-
-    // record what has been built, so that a failed setup can free it
-    pcdata->Pt_curl = Pt_curl;
-    pcdata->Pt_div = Pt_div;
-    pcdata->Curlt = Curlt;
-    pcdata->A_curl = A_curl;
-    pcdata->A_curlgrad = A_curlgrad;
-    pcdata->A_divgrad = A_divgrad;
-    pcdata->mgl_curlgrad = mgl_curlgrad;
-
-    if(status < 0)
-    {
-        fprintf(stdout,"Unsuccessful AMG setup for curlgrad Laplacian with status = %lld\n", (long long )status);
-        HX_div_data_free(pcdata, TRUE);
-        free(pcdata); free(pc);
-        return 0;
-    }
-
-    // initialize A, b, x for mgl_divgrad[0]
-    AMG_data *mgl_divgrad = amg_data_create(max_levels);
-    mgl_divgrad[0].A = dcsr_create(A_divgrad->row, A_divgrad->col, A_divgrad->nnz);
-    dcsr_cp(A_divgrad, &mgl_divgrad[0].A);
-    mgl_divgrad[0].b = dvec_create(A_divgrad->row);
-    mgl_divgrad[0].x = dvec_create(A_divgrad->col);
-
-    // setup AMG for vector Laplacian
-    switch (amgparam->AMG_type) {
-
-        case UA_AMG: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_divgrad, amgparam); break;
-
-        case SA_AMG: // Smoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
-            status = amg_setup_sa(mgl_divgrad, amgparam); break;
-
-        default: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_divgrad, amgparam); break;
-
-    }
-
-    if(status < 0)
-    {
-        fprintf(stdout,"Unsuccessful AMG setup for divgrad Laplacian with status = %lld\n", (long long )status);
-        // the other matrices and hierarchies are already in pcdata
-        pcdata->mgl_divgrad = mgl_divgrad;
-        HX_div_data_free(pcdata, TRUE);
-        free(pcdata); free(pc);
-        return 0;
-    }
-
-    // copy amgparam (this is for swig)
-    AMG_param *amgparam2 = (AMG_param*)malloc(sizeof(AMG_param));
-    param_amg_init(amgparam2);
-    param_amg_cp(amgparam, amgparam2);
-
-    /*------------------------*/
-    // setup preconditioner
-    pcdata->A = dcsr_create_p(Adiv->row, Adiv->col, Adiv->nnz); dcsr_cp(Adiv, pcdata->A);
-
-    pcdata->smooth_type = 1;
-    pcdata->smooth_iter = 1;
-
-    pcdata->P_curl = dcsr_create_p(P_curl->row, P_curl->col, P_curl->nnz); dcsr_cp(P_curl, pcdata->P_curl);
-    pcdata->Pt_curl = Pt_curl;
-    pcdata->P_div = dcsr_create_p(P_div->row, P_div->col, P_div->nnz); dcsr_cp(P_div, pcdata->P_div);
-    pcdata->Pt_div = Pt_div;
-    pcdata->Curl = dcsr_create_p(Curl->row, Curl->col, Curl->nnz); dcsr_cp(Curl, pcdata->Curl);
-    pcdata->Curlt = Curlt;
-    pcdata->A_curlgrad = A_curlgrad;
-    pcdata->A_divgrad = A_divgrad;
-    pcdata->amgparam_curlgrad = amgparam2;
-    pcdata->mgl_curlgrad = mgl_curlgrad;
-    pcdata->amgparam_divgrad = amgparam2;
-    pcdata->mgl_divgrad = mgl_divgrad;
-
-    pcdata->A_curl = A_curl;
-    pcdata->A_grad = NULL;
-    pcdata->amgparam_grad = amgparam2;
-    pcdata->mgl_grad = NULL;
-
-    pcdata->backup_r = (REAL*)calloc(Adiv->row, sizeof(REAL));
-    pcdata->w = (REAL*)calloc(2*(A_curl->row), sizeof(REAL));
-
-    pc->data = pcdata;
-    switch (prectype) {
-
-        case PREC_HX_DIV_A:
-            pc->fct = precond_hx_div_additive; break;
-        case PREC_HX_DIV_M:
-            pc->fct = precond_hx_div_multiplicative; break;
-        default:
-            pc->fct = precond_hx_div_additive; break;
-
-    }
-    get_time(&setup_end);
-    pc->setup_time = setup_end - setup_start;
-
-    return pc;
+    return precond_hxdiv_setup(Adiv, P_div, Curl, P_curl, prectype, 1, &amgparam_local);
 }
 
+/**
+ * \brief As create_precond_hxdiv_3D, for 2D problems (no P_curl)
+ *
+ * \author Ana Budisa
+ */
 precond* create_precond_hxdiv_2D(dCSRmat *Adiv,
                                  dCSRmat *P_div,
                                  dCSRmat *Curl,
@@ -814,169 +753,36 @@ precond* create_precond_hxdiv_2D(dCSRmat *Adiv,
         fprintf(stderr, "%s: the AMLI cycle is not supported by the HX preconditioners\n", __FUNCTION__);
         return NULL;
     }
-
-    precond *pc = (precond*)calloc(1, sizeof(precond));
-
-    HX_div_data *pcdata = (HX_div_data*)calloc(1, sizeof(HX_div_data));
-
-    const SHORT prtlvl = amgparam->print_level;
-    const SHORT max_levels = amgparam->max_levels;
-    // always use iterative solver on coarsest grid; the setup uses a copy
-    // of the parameters, so the caller's are not changed
     AMG_param amgparam_local = *amgparam;
     amgparam_local.coarse_solver = 0;
-    amgparam = &amgparam_local;
-    REAL setup_start, setup_end;
-    pc->setup_time = 0.;
-    get_time(&setup_start);
-
-    /*------------------------*/
-    /* Local Variables */
-    /*------------------------*/
-    INT status = SUCCESS;
-
-    /*------------------------*/
-    /* setup vector Laplacian */
-    /*------------------------*/
-    // get transpose of P_div
-    dCSRmat *Pt_div = dcsr_create_p(P_div->col, P_div->row, P_div->nnz);
-    dcsr_trans(P_div, Pt_div);
-    // get transpose of Curl
-    dCSRmat *Curlt = dcsr_create_p(Curl->col, Curl->row, Curl->nnz);
-    dcsr_trans(Curl, Curlt);
-
-    // get A_grad
-    dCSRmat *A_grad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
-    dcsr_rap(Curlt, Adiv, Curl, A_grad);
-
-    // get A_divgrad
-    dCSRmat *A_divgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));;
-    dcsr_rap(Pt_div, Adiv, P_div, A_divgrad);
-
-    // initialize A, b, x for mgl_grad[0]
-    AMG_data *mgl_grad = amg_data_create(max_levels);
-    mgl_grad[0].A = dcsr_create(A_grad->row, A_grad->col, A_grad->nnz);
-    dcsr_cp(A_grad, &mgl_grad[0].A);
-    mgl_grad[0].b = dvec_create(A_grad->row);
-    mgl_grad[0].x = dvec_create(A_grad->col);
-
-    // setup AMG for scalar Laplacian
-    switch (amgparam->AMG_type) {
-
-        case UA_AMG: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_grad, amgparam); break;
-
-        case SA_AMG: // Smoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
-            status = amg_setup_sa(mgl_grad, amgparam); break;
-
-        default: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_grad, amgparam); break;
-
-    }
-
-    // record what has been built, so that a failed setup can free it
-    pcdata->Pt_div = Pt_div;
-    pcdata->Curlt = Curlt;
-    pcdata->A_grad = A_grad;
-    pcdata->A_divgrad = A_divgrad;
-    pcdata->mgl_grad = mgl_grad;
-
-    if(status < 0)
-    {
-        fprintf(stdout,"Unsuccessful AMG setup for grad Laplacian with status = %lld\n", (long long )status);
-        HX_div_data_free(pcdata, TRUE);
-        free(pcdata); free(pc);
-        return 0;
-    }
-
-    // initialize A, b, x for mgl_divgrad[0]
-    AMG_data *mgl_divgrad = amg_data_create(max_levels);
-    mgl_divgrad[0].A = dcsr_create(A_divgrad->row, A_divgrad->col, A_divgrad->nnz);
-    dcsr_cp(A_divgrad, &mgl_divgrad[0].A);
-    mgl_divgrad[0].b = dvec_create(A_divgrad->row);
-    mgl_divgrad[0].x = dvec_create(A_divgrad->col);
-
-    // setup AMG for vector Laplacian
-    switch (amgparam->AMG_type) {
-
-        case UA_AMG: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_divgrad, amgparam); break;
-
-        case SA_AMG: // Smoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
-            status = amg_setup_sa(mgl_divgrad, amgparam); break;
-
-        default: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl_divgrad, amgparam); break;
-
-    }
-
-    if(status < 0)
-    {
-        fprintf(stdout,"Unsuccessful AMG setup for divgrad Laplacian with status = %lld\n", (long long )status);
-        // the other matrices and hierarchies are already in pcdata
-        pcdata->mgl_divgrad = mgl_divgrad;
-        HX_div_data_free(pcdata, TRUE);
-        free(pcdata); free(pc);
-        return 0;
-    }
-
-    // copy amgparam (this is for swig)
-    AMG_param *amgparam2 = (AMG_param*)malloc(sizeof(AMG_param));
-    param_amg_init(amgparam2);
-    param_amg_cp(amgparam, amgparam2);
-
-    /*------------------------*/
-    // setup preconditioner
-    pcdata->A = dcsr_create_p(Adiv->row, Adiv->col, Adiv->nnz); dcsr_cp(Adiv, pcdata->A);
-
-    pcdata->smooth_type = 1;
-    pcdata->smooth_iter = 1;
-
-    pcdata->P_curl = NULL;
-    pcdata->Pt_curl = NULL;
-    pcdata->P_div = dcsr_create_p(P_div->row, P_div->col, P_div->nnz); dcsr_cp(P_div, pcdata->P_div);
-    pcdata->Pt_div = Pt_div;
-    pcdata->Curl = dcsr_create_p(Curl->row, Curl->col, Curl->nnz); dcsr_cp(Curl, pcdata->Curl);
-    pcdata->Curlt = Curlt;
-    pcdata->A_curlgrad = NULL;
-    pcdata->A_divgrad = A_divgrad;
-    pcdata->amgparam_curlgrad = NULL;
-    pcdata->mgl_curlgrad = NULL;
-    pcdata->amgparam_divgrad = amgparam2;
-    pcdata->mgl_divgrad = mgl_divgrad;
-    pcdata->A_curl = NULL;
-    pcdata->A_grad = A_grad;
-    pcdata->amgparam_grad = amgparam2;
-    pcdata->mgl_grad = mgl_grad;
-
-    pcdata->backup_r = (REAL*)calloc(Adiv->row, sizeof(REAL));
-    pcdata->w = (REAL*)calloc(Adiv->row, sizeof(REAL));
-
-    pc->data = pcdata;
-    switch (prectype) {
-
-        case PREC_HX_DIV_A:
-            pc->fct = precond_hx_div_additive_2D; break;
-        case PREC_HX_DIV_M:
-            pc->fct = precond_hx_div_multiplicative_2D; break;
-        default:
-            pc->fct = precond_hx_div_additive_2D; break;
-
-    }
-    get_time(&setup_end);
-    pc->setup_time = setup_end - setup_start;
-
-    return pc;
+    return precond_hxdiv_setup(Adiv, P_div, Curl, NULL, prectype, 1, &amgparam_local);
 }
 
-/* Free a whole preconditioner made by create_precond_hxcurl, the
- * preconditioner itself included. */
+/* Free a whole preconditioner made by create_precond_amg, create_precond_famg
+ * or create_precond_metric_amg_dcsr with the parameters amgparam, the
+ * preconditioner itself included. For the AMLI cycle, this also frees
+ * amgparam->amli_coef, which the setup computes. */
+void free_precond_amg(precond *pc, AMG_param *amgparam)
+{
+    if (pc == NULL) return;
+    precond_data *pcdata = (precond_data*)pc->data;
+    if (pcdata) {
+        amg_data_free(pcdata->mgl_data, amgparam);
+        free(pcdata->mgl_data);
+        free(pcdata->amli_coef); // copy made by param_amg_to_prec
+        free(pcdata->A); // metric AMG: from dcsr_create_p and dvec_create_p,
+        free(pcdata->r); // one allocation each
+        free(pcdata);
+    }
+    free(pc);
+}
+
+/**
+ * \brief Free a whole preconditioner made by create_precond_hxcurl, the
+ * preconditioner itself included.
+ *
+ * \author Ana Budisa
+ */
 void free_precond_hxcurl(precond *pc)
 {
     if (pc == NULL) return;
@@ -987,8 +793,12 @@ void free_precond_hxcurl(precond *pc)
     free(pc);
 }
 
-/* Free a whole preconditioner made by create_precond_hxdiv_3D or
- * create_precond_hxdiv_2D, the preconditioner itself included. */
+/**
+ * \brief Free a whole preconditioner made by create_precond_hxdiv_3D or
+ * create_precond_hxdiv_2D, the preconditioner itself included.
+ *
+ * \author Ana Budisa
+ */
 void free_precond_hxdiv(precond *pc)
 {
     if (pc == NULL) return;
@@ -999,8 +809,12 @@ void free_precond_hxdiv(precond *pc)
     free(pc);
 }
 
-/* Free a whole preconditioner made by create_precond_ra, the
- * preconditioner itself included. */
+/**
+ * \brief Free a whole preconditioner made by create_precond_ra, the
+ * preconditioner itself included.
+ *
+ * \author Ana Budisa
+ */
 void free_precond_ra(precond *pc)
 {
     if (pc == NULL) return;
@@ -1011,14 +825,12 @@ void free_precond_ra(precond *pc)
     free(pc);
 }
 
-void apply_precond(REAL *r, REAL *z, precond *pc)
-{
-    //printf("calling pc->fct \n");
-    pc->fct(r, z, pc->data);
-    //printf("done calling pc->fct \n");
-
-}
-
+/**
+ * \brief Set up the metric AMG preconditioner for A (copied), with Schwarz blocks
+ *        around the interface dofs; free it with free_precond_amg
+ *
+ * \author Ana Budisa
+ */
 precond* create_precond_metric_amg_dcsr(dCSRmat *A,
                                         ivector *interface_dofs,
                                         AMG_param *amgparam)
@@ -1027,7 +839,6 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
     precond_data *precdata = (precond_data*)calloc(1, sizeof(precond_data));
 
     //! parameters
-    INT i;
     const SHORT max_levels = amgparam->max_levels;
     const SHORT prtlvl = amgparam->print_level;
     const INT nnz = A->nnz, nrow = A->row, ncol = A->col;
@@ -1054,25 +865,14 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
     //--------------------------------------------------------------
 
     // set up the AMG part
-    switch (amgparam->AMG_type) {
-        case UA_AMG: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl, amgparam);
-        break;
-
-        case SA_AMG: // Smoothed Aggregation AMG setup
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling SA AMG ...\n");
-            status = amg_setup_sa(mgl, amgparam);
-        break;
-
-        default: // Unsmoothed Aggregation AMG
-            if ( prtlvl > PRINT_NONE ) printf("\n Calling UA AMG ...\n");
-            status = amg_setup_ua(mgl, amgparam);
-        break;
-    }
+    status = amg_setup_by_type(mgl, amgparam);
     if(status < 0) {
         fprintf(stdout,"Unsuccessful AMG setup n function create_precond_metric_amg_dcsr with status = %lld\n", (long long )status);
-        return 0;
+        amg_data_free(mgl, amgparam);
+        free(mgl);
+        free(precdata);
+        free(pc);
+        return NULL;
     }
 
     // The AMG setup above makes the Schwarz smoother of the finest level with
@@ -1103,22 +903,7 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
 
     pc->data = precdata;
 
-    switch (amgparam->cycle_type) {
-
-        case V_CYCLE:
-            pc->fct = precond_amg; break;
-        case W_CYCLE:
-            pc->fct = precond_amg; break;
-        case AMLI_CYCLE:
-            pc->fct = precond_amli; break;
-        case NL_AMLI_CYCLE:
-            pc->fct = precond_nl_amli; break;
-        case ADD_CYCLE:
-            pc->fct = precond_amg_add; break;
-        default:
-            pc->fct = precond_amg; break;
-
-    }
+    precond_set_amg_cycle(pc, amgparam->cycle_type);
 
     get_time(&setup_end);
     pc->setup_time = setup_end - setup_start;

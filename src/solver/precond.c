@@ -6827,6 +6827,19 @@ void precond_bdcsr_metric_amg_symmetric(REAL *r,
 }
 
 
+/**
+ * \brief Apply the preconditioner: z = B r
+ *
+ * \author Ana Budisa
+ */
+void apply_precond(REAL *r, REAL *z, precond *pc)
+{
+    //printf("calling pc->fct \n");
+    pc->fct(r, z, pc->data);
+    //printf("done calling pc->fct \n");
+
+}
+
 /*---------------------------------*/
 /*--        End of File          --*/
 /*---------------------------------*/

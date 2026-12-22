@@ -69,8 +69,8 @@ CMAKE_PREFIX_PATH=$HOME/.local/hazmath python3 -m pip install .[test] \
     -C cmake.define.HAZNICSX_EXISTING_HAZMATH=ON
 ```
 
-Either way, `src/haznicsx/helper.c` (the `create_precond_*` functions) is
-compiled into the extension.
+The `create_precond_*` functions are in libhazmath
+(`src/solver/precond_setup.c`).
 
 ## Examples
 

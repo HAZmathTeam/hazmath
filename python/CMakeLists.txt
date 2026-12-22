@@ -45,53 +45,57 @@ else()
 endif()
 message(STATUS "libhazmath with LAPACK: ${HAZNICSX_WITH_LAPACK}")
 
-# The preconditioner builders (create_precond_*) are in src/haznicsx/helper.c of
-# the HAZmath source tree, which is not part of libhazmath
-set(
-  HAZMATH_SOURCE_DIR
-  "${CMAKE_CURRENT_SOURCE_DIR}/.."
-  CACHE PATH
-  "HAZmath source tree, for src/haznicsx/helper.c"
-)
-set(HAZNICS_HELPER "${HAZMATH_SOURCE_DIR}/src/haznicsx/helper.c")
-set(HAZNICS_HEADER_AWK "${HAZMATH_SOURCE_DIR}/haz_shutils/mkheaders_simple.awk")
-if(NOT EXISTS "${HAZNICS_HELPER}")
-  message(FATAL_ERROR "${HAZNICS_HELPER} not found; set HAZMATH_SOURCE_DIR")
-endif()
-
-# Prototypes of helper.c
-find_program(AWK awk REQUIRED)
-execute_process(
-  COMMAND "${AWK}" -v name=haznicsx_add.h -f "${HAZNICS_HEADER_AWK}"
-  INPUT_FILE "${HAZNICS_HELPER}"
-  OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/haznicsx_add.h"
-  RESULT_VARIABLE HAZNICS_HEADER_RESULT
-)
-if(NOT HAZNICS_HEADER_RESULT EQUAL 0)
-  message(FATAL_ERROR "Generating haznicsx_add.h failed")
-endif()
-set_property(
-  DIRECTORY
-  APPEND
-  PROPERTY CMAKE_CONFIGURE_DEPENDS "${HAZNICS_HELPER}" "${HAZNICS_HEADER_AWK}"
-)
-
-add_library(haznicsx_helper OBJECT "${HAZNICS_HELPER}")
-set_target_properties(haznicsx_helper PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(haznicsx_helper PUBLIC hazmath::hazmath)
+# create_precond_* are now in libhazmath (src/solver/precond_setup.c), with
+# prototypes in hazmath.h ---ltz
+# # The preconditioner builders (create_precond_*) are in src/haznicsx/helper.c of
+# # the HAZmath source tree, which is not part of libhazmath
+# set(
+#   HAZMATH_SOURCE_DIR
+#   "${CMAKE_CURRENT_SOURCE_DIR}/.."
+#   CACHE PATH
+#   "HAZmath source tree, for src/haznicsx/helper.c"
+# )
+# set(HAZNICS_HELPER "${HAZMATH_SOURCE_DIR}/src/haznicsx/helper.c")
+# set(HAZNICS_HEADER_AWK "${HAZMATH_SOURCE_DIR}/haz_shutils/mkheaders_simple.awk")
+# if(NOT EXISTS "${HAZNICS_HELPER}")
+#   message(FATAL_ERROR "${HAZNICS_HELPER} not found; set HAZMATH_SOURCE_DIR")
+# endif()
+#
+# # Prototypes of helper.c
+# find_program(AWK awk REQUIRED)
+# execute_process(
+#   COMMAND "${AWK}" -v name=haznicsx_add.h -f "${HAZNICS_HEADER_AWK}"
+#   INPUT_FILE "${HAZNICS_HELPER}"
+#   OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/haznicsx_add.h"
+#   RESULT_VARIABLE HAZNICS_HEADER_RESULT
+# )
+# if(NOT HAZNICS_HEADER_RESULT EQUAL 0)
+#   message(FATAL_ERROR "Generating haznicsx_add.h failed")
+# endif()
+# set_property(
+#   DIRECTORY
+#   APPEND
+#   PROPERTY CMAKE_CONFIGURE_DEPENDS "${HAZNICS_HELPER}" "${HAZNICS_HEADER_AWK}"
+# )
+#
+# add_library(haznicsx_helper OBJECT "${HAZNICS_HELPER}")
+# set_target_properties(haznicsx_helper PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# target_link_libraries(haznicsx_helper PUBLIC hazmath::hazmath)
 
 nanobind_add_module(_haznicsx src/haznicsx.cpp)
-# BEFORE: the haznicsx_add.h generated above from helper.c, not another one
-target_include_directories(
-  _haznicsx
-  BEFORE
-  PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
-)
+# no haznicsx_add.h now ---ltz
+# # BEFORE: the haznicsx_add.h generated above from helper.c, not another one
+# target_include_directories(
+#   _haznicsx
+#   BEFORE
+#   PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+# )
 target_compile_definitions(
   _haznicsx
   PRIVATE HAZNICSX_WITH_LAPACK=${HAZNICSX_WITH_LAPACK}
 )
-target_link_libraries(_haznicsx PRIVATE haznicsx_helper hazmath::hazmath)
+# target_link_libraries(_haznicsx PRIVATE haznicsx_helper hazmath::hazmath) ---ltz
+target_link_libraries(_haznicsx PRIVATE hazmath::hazmath)
 # find a shared libhazmath where it was installed. INSTALL_RPATH_USE_LINK_PATH
 # is not enough: it skips directories inside the project, such as a prefix in
 # the repository

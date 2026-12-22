@@ -351,7 +351,7 @@ void amg_data_bdcsr_free (AMG_data_bdcsr *mgl,
 }
 
 
-/* Teardown of the data made by the HX factories in src/haznicsx/helper.c,
+/* Teardown of the data made by the HX factories in src/solver/precond_setup.c,
  * used by HX_curl_data_free and HX_div_data_free with flag == TRUE. The
  * factories make three kinds of matrices:
  *   - copies of the input (dcsr_create_p, then dcsr_cp): one block with the
@@ -840,7 +840,7 @@ void amli_coef_free(AMG_param *param)
  * \fn void precond_ra_data_free(precond_ra_data *precdata)
  *
  * \brief Free the contents of a precond_ra_data structure made by
- *        create_precond_ra (src/haznicsx/helper.c); the structure itself
+ *        create_precond_ra (src/solver/precond_setup.c); the structure itself
  *        is not freed
  *
  * \param precdata      Pointer to the precond_ra_data structure

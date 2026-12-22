@@ -99,10 +99,9 @@ if [ $do_sanitizer = 1 ]; then
   if [ -e "$OUT/prefix-san/lib/libhazmath.a" ]; then
     for src in "$ROOT"/tests/sanitizer/*.c; do
       t=$(basename "$src" .c)
-      # the HX and RA factories are in src/haznicsx/helper.c
       run "sanitizer_build_$t" "$OUT" gcc -g -O0 $SAN \
           -I"$OUT/prefix-san/include/hazmath" -I"$ROOT/tests/sanitizer" \
-          -o "$OUT/$t" "$src" "$ROOT/src/haznicsx/helper.c" \
+          -o "$OUT/$t" "$src" \
           "$OUT/prefix-san/lib/libhazmath.a" -llapack -lblas -lgfortran -lm
       [ -x "$OUT/$t" ] && ASAN_OPTIONS=detect_leaks=1 \
           UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
