@@ -60,5 +60,10 @@ print(20*"-")
 print(" Testing input of wrong type, AMG_maxit is now float" )
 print(" !!! This should raise a TypeError with \'AMG_maxit\' !!! ")
 d = {"print_level" : 1, "gridfile" : "mesh", "nquad" : 4, "trouble" : 3, "AMG_maxit" : 12.0  }
-param_input_set_dict(d, in_param)
-
+try:
+    param_input_set_dict(d, in_param)
+except TypeError as err:
+    assert "AMG_maxit" in str(err)
+    print("TypeError, as expected:", err)
+else:
+    raise AssertionError("AMG_maxit = 12.0 did not raise a TypeError")

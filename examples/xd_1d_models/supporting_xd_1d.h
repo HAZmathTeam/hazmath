@@ -547,9 +547,10 @@ static void read_and_setup_blk(const char* finput_solver, const char* dir_matric
   b_blk[0] = dvector_read_eof_p(fb0, fmt);
   b_blk[1] = dvector_read_eof_p(fb1, fmt);
   idofs_in[0] = (ivector*)malloc(sizeof(ivector));
-  idofs_in[0]->row = 0;
-  idofs_in[0]->val = NULL;
-  //  idofs_in[0] = ivector_read_eof_p(fidofs,fmt);
+  // interface dofs: all unknowns of the second block, in global numbering
+  ivec_alloc(b_blk[1]->row, idofs_in[0]);
+  for (i = 0; i < b_blk[1]->row; ++i)
+    idofs_in[0]->val[i] = b_blk[0]->row + i;
   //
   // clean filenames
   free(fmata);  free(fb0); free(fb1); free(fmatb);  free(fmatbt); free(fmatc);

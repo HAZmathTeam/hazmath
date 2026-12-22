@@ -2131,21 +2131,6 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
     //--------------------------------------------------------------
     // Part 2.5: make interface solver (direct or schwarz)
     //--------------------------------------------------------------
-    // set up the Schwarz smoother for the interface block
-    Schwarz_param *schwarz_param = (Schwarz_param *)calloc(1, sizeof(Schwarz_param));
-    param_amg_to_schwarz(schwarz_param, amgparam);
-    schwarz_data_init(&(mgl->Schwarz));
-    mgl->Schwarz.A = dcsr_sympat(A);
-    // Schwarz seeds are the interface dofs from the second subdomain (with a global indexing)
-    // or NULL (means to use MIS on all dofs)
-    if(!interface_dofs) {
-        fprintf(stderr,"\n%%%%%% *** HAZMATH WARNING*** Schwarz seeds not provided in function=%s \n%%%%%% Using MIS on all DOFs instead.", \
-        __FUNCTION__); fflush(stdout);
-    }
-    Schwarz_setup(&(mgl->Schwarz), schwarz_param, interface_dofs);
-
-    mgl->Schwarz_levels = amgparam->Schwarz_levels;
-    param_amg_to_prec(precdata, amgparam);
 
     // set up the AMG part
     switch (amgparam->AMG_type) {
@@ -2169,9 +2154,28 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
         return 0;
     }
 
+    // The AMG setup above makes the Schwarz smoother of the finest level with
+    // blocks around a MIS of all dofs. Replace it by blocks around the
+    // interface dofs (global indexing), if there are any; the dofs that are in
+    // none of these blocks become blocks of size 1. This has to be after the
+    // AMG setup, which would overwrite it.
+    if(interface_dofs && interface_dofs->row > 0 && mgl[0].num_levels > 1 && mgl[0].Schwarz_levels > 0) {
+        Schwarz_param schwarz_param;
+        param_Schwarz_init(&schwarz_param);
+        param_amg_to_schwarz(&schwarz_param, amgparam);
+        schwarz_data_free(&(mgl[0].Schwarz));
+        schwarz_data_init(&(mgl[0].Schwarz));
+        mgl[0].Schwarz.A = dcsr_sympat(A);
+        Schwarz_setup(&(mgl[0].Schwarz), &schwarz_param, interface_dofs);
+        mgl[0].Schwarz.swzparam = NULL; // schwarz_param is local
+    }
+
+
     //--------------------------------------------------------------
     // Part 3: set up the preconditioner
     //--------------------------------------------------------------
+    // after the AMG setup, which computes the AMLI coefficients
+    param_amg_to_prec(precdata, amgparam);
     precdata->max_levels = mgl[0].num_levels;
     precdata->mgl_data = mgl;
     precdata->A = dcsr_create_p(nrow, ncol, nnz); dcsr_cp(A, precdata->A);

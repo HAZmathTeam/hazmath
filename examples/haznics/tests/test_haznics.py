@@ -1,6 +1,6 @@
 from numpy import random
 import haznics
-from dolfinx import *
+from dolfin import *
 
 
 mesh = UnitIntervalMesh(10) 

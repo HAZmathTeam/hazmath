@@ -38,11 +38,13 @@ echo "... Done."
 
 # Install cbc.block
 echo "Installing cbc.block..."
-git clone https://bitbucket.org/fenics-apps/cbc.block.git
-cd cbc.block
-python3 setup.py install --user
-cd ..
+git clone https://github.com/blocknics/cbc.block.git
+# --no-deps: FEniCS is installed already
+python3 -m pip install --user --no-deps ./cbc.block
 echo "... Done."
+
+# Install baryrat (for tests/test_rational_approx.py)
+python3 -m pip install --user --no-deps baryrat
 
 # Install ulfy
 echo "Installing ulfy..."

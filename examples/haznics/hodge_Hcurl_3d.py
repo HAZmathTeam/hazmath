@@ -36,6 +36,7 @@ and for S we use AMG, i.e.
 from __future__ import division
 from __future__ import print_function
 
+import ufl_compat  # before block
 from dolfin import *
 from block import *
 from block.iterative import MinRes

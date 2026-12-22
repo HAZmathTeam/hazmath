@@ -40,6 +40,7 @@ so we use an inner iterative solver:
 from __future__ import division
 from __future__ import print_function
 
+import ufl_compat  # before block
 from block import *
 from block.iterative import MinRes, Richardson
 from block.algebraic.hazmath import AMG

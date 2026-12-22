@@ -30,6 +30,7 @@ where A is the Laplace operator and M the inner product in L2.
 For A, an AMG preconditioner is used, i.e. A^ = AMG(A).
 For M, we use Jacobi preconditioner.
 """
+import ufl_compat  # before block
 from dolfin import *
 from block import *
 from block.algebraic.petsc import Jacobi 
