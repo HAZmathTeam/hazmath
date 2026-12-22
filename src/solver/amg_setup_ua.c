@@ -1351,6 +1351,7 @@ static SHORT amg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
         swzparam.Schwarz_maxlvl = param->Schwarz_maxlvl;
         swzparam.Schwarz_type   = param->Schwarz_type;
         swzparam.Schwarz_blksolver = param->Schwarz_blksolver;
+        swzparam.Schwarz_free_blocks = param->Schwarz_free_blocks;
     }
 
     // Initialize AMLI coefficients
@@ -1599,6 +1600,7 @@ static SHORT amg_setup_smoothP_smoothR(AMG_data *mgl,
         swzparam.Schwarz_maxlvl = param->Schwarz_maxlvl;
         swzparam.Schwarz_type   = param->Schwarz_type;
         swzparam.Schwarz_blksolver = param->Schwarz_blksolver;
+        swzparam.Schwarz_free_blocks = param->Schwarz_free_blocks;
     }
 
     // Initialize AMLI coefficients
@@ -1848,6 +1850,7 @@ static SHORT famg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
         swzparam.Schwarz_maxlvl = param->Schwarz_maxlvl;
         swzparam.Schwarz_type   = param->Schwarz_type;
         swzparam.Schwarz_blksolver = param->Schwarz_blksolver;
+        swzparam.Schwarz_free_blocks = param->Schwarz_free_blocks;
     }
 
     // Initialize AMLI coefficients
@@ -2086,6 +2089,7 @@ static SHORT famg_setup_smoothP_smoothR(AMG_data *mgl,
         swzparam.Schwarz_maxlvl = param->Schwarz_maxlvl;
         swzparam.Schwarz_type   = param->Schwarz_type;
         swzparam.Schwarz_blksolver = param->Schwarz_blksolver;
+        swzparam.Schwarz_free_blocks = param->Schwarz_free_blocks;
     }
 
     // Initialize AMLI coefficients

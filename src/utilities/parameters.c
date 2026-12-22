@@ -197,6 +197,7 @@ void param_amg_init (AMG_param *amgparam)
     // Schwarz smoother parameters
     amgparam->Schwarz_levels       = 0; // how many levels will use Schwarz smoother
     amgparam->Schwarz_blocks       = 0; // 0 level sets around seeds | 1 columns of P
+    amgparam->Schwarz_free_blocks  = 0; // 1: free the block matrices after factoring
     amgparam->Schwarz_mmsize       = 200;
     amgparam->Schwarz_maxlvl       = -1; // blocksize -- vertices with smaller distance
     amgparam->Schwarz_type         = 1;
@@ -234,6 +235,7 @@ void param_Schwarz_init (Schwarz_param *schparam)
     schparam->Schwarz_maxlvl    = 1;
     schparam->Schwarz_mmsize    = 200;
     schparam->Schwarz_blksolver = 0;
+    schparam->Schwarz_free_blocks = 0;
 }
 
 
@@ -426,6 +428,7 @@ void param_amg_cp (AMG_param *amgparam1,
 
     amgparam2->Schwarz_levels       = amgparam1->Schwarz_levels;
     amgparam2->Schwarz_blocks       = amgparam1->Schwarz_blocks;
+    amgparam2->Schwarz_free_blocks  = amgparam1->Schwarz_free_blocks;
     amgparam2->Schwarz_mmsize       = amgparam1->Schwarz_mmsize;
     amgparam2->Schwarz_maxlvl       = amgparam1->Schwarz_maxlvl;
     amgparam2->Schwarz_type         = amgparam1->Schwarz_type;
@@ -767,6 +770,7 @@ void param_amg_to_schwarz (Schwarz_param *schparam,
     schparam->Schwarz_maxlvl    = amgparam->Schwarz_maxlvl;
     schparam->Schwarz_mmsize    = amgparam->Schwarz_mmsize;
     schparam->Schwarz_blksolver = amgparam->Schwarz_blksolver;
+    schparam->Schwarz_free_blocks = amgparam->Schwarz_free_blocks;
 }
 
 /*************************************************************************************/

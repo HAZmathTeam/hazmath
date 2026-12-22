@@ -517,7 +517,15 @@ INT hazmath_solve (dCSRmat *ptrA,
   INT *Ai = ptrA->JA;
   double *Ax = ptrA->val;
 
-  status = haz_umfpack_solve (UMFPACK_A, Ap, Ai, Ax, u->val, b->val, Numeric, NULL, NULL);
+  if ( Ax == NULL ) {
+    // the matrix was freed after the factorization: no iterative refinement
+    double Control[UMFPACK_CONTROL];
+    haz_umfpack_defaults(Control);
+    Control[UMFPACK_IRSTEP] = 0;
+    status = haz_umfpack_solve (UMFPACK_A, NULL, NULL, NULL, u->val, b->val, Numeric, Control, NULL);
+  } else {
+    status = haz_umfpack_solve (UMFPACK_A, Ap, Ai, Ax, u->val, b->val, Numeric, NULL, NULL);
+  }
   if ( prtlvl > PRINT_NONE ) {
     fprintf(stdout,"UMFPACK: ");fflush(stdout);
   }

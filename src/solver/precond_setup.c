@@ -949,9 +949,15 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
     // Part 2.5: make interface solver (direct or schwarz)
     //--------------------------------------------------------------
 
+    // the block matrices of the Schwarz smoother are not kept: with
+    // overlapping blocks they need more memory than their factors
+    const SHORT free_blocks = amgparam->Schwarz_free_blocks;
+    amgparam->Schwarz_free_blocks = 1;
+
     // set up the AMG part
     status = amg_setup_by_type(mgl, amgparam);
     if(status < 0) {
+        amgparam->Schwarz_free_blocks = free_blocks;
         fprintf(stdout,"Unsuccessful AMG setup n function create_precond_metric_amg_dcsr with status = %lld\n", (long long )status);
         amg_data_free(mgl, amgparam);
         free(mgl);
@@ -975,6 +981,7 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
         Schwarz_setup(&(mgl[0].Schwarz), &schwarz_param, interface_dofs);
         mgl[0].Schwarz.swzparam = NULL; // schwarz_param is local
     }
+    amgparam->Schwarz_free_blocks = free_blocks;
 
     //--------------------------------------------------------------
     // Part 3: set up the preconditioner

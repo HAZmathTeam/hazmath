@@ -95,6 +95,64 @@ static void Schwarz_levels (INT inroot,
 }
 /***********************************************************************************************/
 /**
+ * \fn static dCSRmat Schwarz_block(const Schwarz_data *Schwarz, const INT is)
+ *
+ * \brief The matrix of block number is, i.e. the rows and columns of A in
+ *        the block. All entries of Schwarz->mask are -1 before and after.
+ */
+static dCSRmat Schwarz_block(const Schwarz_data *Schwarz, const INT is)
+{
+  const INT *jblock = Schwarz->jblock, *ia = Schwarz->A.IA, *ja = Schwarz->A.JA;
+  const REAL *val = Schwarz->A.val;
+  const INT ibl0 = Schwarz->iblock[is], nloc = Schwarz->iblock[is+1]-ibl0;
+  INT *mask = Schwarz->mask;
+  INT i, iblk, ki, kj, kij, iaa, iab, nnz;
+  dCSRmat B;
+  for (i=0; i<nloc; ++i) {
+    iblk = ibl0 + i;
+    ki = jblock[iblk];
+    mask[ki]=i;
+  }
+  nnz = 0;
+  for (i=0; i<nloc; ++i) {
+    iblk = ibl0 + i;
+    ki = jblock[iblk];
+    iaa = ia[ki];
+    iab = ia[ki+1];
+    for (kij = iaa; kij<iab; ++kij) {
+      kj = ja[kij];
+      if(mask[kj] < 0) continue;
+      nnz++;
+    }
+  }
+  B = dcsr_create(nloc, nloc, nnz);
+  B.IA[0] = 0;
+  nnz = 0;
+  for (i=0; i<nloc; ++i) {
+    iblk = ibl0 + i;
+    ki = jblock[iblk];
+    iaa = ia[ki];
+    iab = ia[ki+1];
+    for (kij = iaa; kij<iab; ++kij) {
+      kj = ja[kij];	  
+      if(mask[kj] < 0) continue;
+      B.JA[nnz] = mask[kj]; 
+      B.val[nnz] = val[kij];
+      nnz++;
+    }
+    B.IA[i+1] = nnz;
+  }	
+  B.nnz = nnz;	
+  // zero the mask so that everyting is as it was
+  for (i=0; i<nloc; ++i) {
+    iblk = ibl0 + i;
+    ki   = jblock[iblk];
+    mask[ki] = -1;
+  }
+  return B;
+}
+/***********************************************************************************************/
+/**
  * \fn static void Schwarz_get_block_matrix (Schwarz_data *Schwarz, INT nblk,
  *                                    INT *iblock, INT *jblock, INT *mask)
  *
@@ -103,13 +161,15 @@ static void Schwarz_levels (INT inroot,
  *        dof is in at least one block.
  *
  * \param Schwarz Pointer to the Schwarz data
+ * \param form_blocks  0: only the sizes and the work space, the matrices are
+ *                     formed later, one at a time
  *
  * \note  Done cleanup for releasing -- Xiaozhe Hu 08/28/2021
  *
  * \note modified (ltz) 20230131
  *
  */
-static void Schwarz_get_block_matrix(Schwarz_data *Schwarz)
+static void Schwarz_get_block_matrix(Schwarz_data *Schwarz, const SHORT form_blocks)
 {
   INT i, iblk, ki, kj, kij, is, ibl0, ibl1, nloc, iaa, iab;
   INT maxbs,maxbnnz,nnz;    
@@ -118,10 +178,8 @@ static void Schwarz_get_block_matrix(Schwarz_data *Schwarz)
   INT *jblock = Schwarz->jblock;
   INT *mask = Schwarz->mask;
   INT nblk=Schwarz->nblk;
-  dCSRmat *blk=NULL;
   INT  *ia  = A.IA;
   INT  *ja  = A.JA;
-  REAL *val = A.val;
   
   for (is=0; is<A.row; ++is)
     mask[is]=-1;
@@ -181,53 +239,9 @@ static void Schwarz_get_block_matrix(Schwarz_data *Schwarz)
      stype == SCHWARZ_SYMMETRIC){
     // allocate the space for local matrices.
     Schwarz->blk_data = (dCSRmat*)calloc(nblk, sizeof(dCSRmat)); 
-    blk=Schwarz->blk_data;
-    for (is=0; is<nblk; ++is) {
-      ibl0 = iblock[is];
-      ibl1 = iblock[is+1];
-      nloc = ibl1-ibl0;
-      for (i=0; i<nloc; ++i) {
-	iblk = ibl0 + i;
-	ki = jblock[iblk];
-	mask[ki]=i;
-      }
-      nnz = 0;
-      for (i=0; i<nloc; ++i) {
-	iblk = ibl0 + i;
-	ki = jblock[iblk];
-	iaa = ia[ki];
-	iab = ia[ki+1];
-	for (kij = iaa; kij<iab; ++kij) {
-	  kj = ja[kij];
-	  if(mask[kj] < 0) continue;
-	  nnz++;
-	}
-      }
-      blk[is] = dcsr_create(nloc, nloc, nnz);
-      blk[is].IA[0] = 0;
-      nnz = 0;
-      for (i=0; i<nloc; ++i) {
-	iblk = ibl0 + i;
-	ki = jblock[iblk];
-	iaa = ia[ki];
-	iab = ia[ki+1];
-	for (kij = iaa; kij<iab; ++kij) {
-	  kj = ja[kij];	  
-	  if(mask[kj] < 0) continue;
-	  blk[is].JA[nnz] = mask[kj]; 
-	  blk[is].val[nnz] = val[kij];
-	  nnz++;
-	}
-	blk[is].IA[i+1] = nnz;
-      }	
-      blk[is].nnz = nnz;	
-      // zero the mask so that everyting is as it was
-      for (i=0; i<nloc; ++i) {
-	iblk = ibl0 + i;
-	ki   = jblock[iblk];
-	mask[ki] = -1;
-      }
-    }
+    if(form_blocks)
+      for (is=0; is<nblk; ++is)
+	Schwarz->blk_data[is] = Schwarz_block(Schwarz, is);
   } else {
     // this is only local LU
     Schwarz->blk_data = (dCSRmat*)calloc(1, sizeof(dCSRmat));      
@@ -400,7 +414,9 @@ static INT Schwarz_setup_blocks(Schwarz_data *Schwarz,
   Schwarz->iblock = iblock;
   Schwarz->jblock = jblock;
   Schwarz->mask   = mask;
-  Schwarz_get_block_matrix(Schwarz);
+  // with free_blocks every block matrix is formed, factored and freed in turn
+  const SHORT free_blocks = param->Schwarz_free_blocks && block_solver==SOLVER_UMFPACK;
+  Schwarz_get_block_matrix(Schwarz, !free_blocks);
   dCSRmat *blk = Schwarz->blk_data;
   /*-----------------------------------------------------------------*/
   /* now check for what kind of Schwarz method we have and setup all */
@@ -418,12 +434,23 @@ static INT Schwarz_setup_blocks(Schwarz_data *Schwarz,
       numeric	= (void**)calloc(nblk, sizeof(void*));
       dCSRmat blk_tran=dcsr_create(Schwarz->maxbs,Schwarz->maxbs,Schwarz->maxbnnz);
       for (i=0; i<nblk; ++i) {
+	if(free_blocks) blk[i]=Schwarz_block(Schwarz, i);
 	//      dcsr_create(&blk_tran,blk[i].row, blk[i].col, blk[i].nnz);
 	dcsr_transz(&blk[i], NULL, &blk_tran);
 	dcsr_cp(&blk_tran, &blk[i]);
 	//	dcsr_free(&blk_tran);
 	//printf("size of block %d: nrow=%d, nnz=%d\n",i, blk[i].row, blk[i].nnz);
 	numeric[i] = hazmath_factorize(&blk[i], 0, 0);
+	if(free_blocks) {
+	  // only the size is needed in the solves
+	  const INT nloc = blk[i].row;
+	  dcsr_free(&blk[i]);
+	  blk[i].row = nloc; blk[i].col = nloc;
+	  if((i+1)%(nblk/10+1)==0) {
+	    fprintf(stdout,"Schwarz setup: %lld of %lld blocks factored\n",(long long )(i+1),(long long )nblk);
+	    fflush(stdout);
+	  }
+	}
       }
       dcsr_free(&blk_tran);
       break;

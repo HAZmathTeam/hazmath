@@ -249,6 +249,10 @@ typedef struct {
     //! 1 nonzeros in each column of the prolongation P (rows of R=P^T)
     SHORT Schwarz_blocks;
 
+    //! 1: the block matrices are freed after they are factored (saves memory;
+    //! then no iterative refinement in the block solves) | 0: they are kept
+    SHORT Schwarz_free_blocks;
+
     //! maximal block size
     INT Schwarz_mmsize;
 
@@ -408,6 +412,9 @@ typedef struct {
 
     //! type of Schwarz block solver
     INT Schwarz_blksolver;
+
+    //! 1: free every block matrix after it is factored | 0: keep them
+    SHORT Schwarz_free_blocks;
 
     //! gmg stuff
     INT *patch_type_gmg;

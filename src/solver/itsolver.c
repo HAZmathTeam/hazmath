@@ -4452,6 +4452,7 @@ INT linear_solver_bdcsr_krylov_metric_amg(block_dCSRmat    *A,
     schwarz_param.Schwarz_maxlvl = amgparam->Schwarz_maxlvl;
     schwarz_param.Schwarz_type   = amgparam->Schwarz_type;
     schwarz_param.Schwarz_blksolver = amgparam->Schwarz_blksolver;
+    schwarz_param.Schwarz_free_blocks = 0;
 
     Schwarz_data schwarz_data;
     schwarz_data.A = dcsr_sympat(A_new.blocks[3]);
@@ -4841,6 +4842,7 @@ INT linear_solver_bdcsr_krylov_metric_amg_minimal(block_dCSRmat *AA,
     schwarz_param.Schwarz_maxlvl = amgparam->Schwarz_maxlvl;
     schwarz_param.Schwarz_type   = amgparam->Schwarz_type;
     schwarz_param.Schwarz_blksolver = amgparam->Schwarz_blksolver;
+    schwarz_param.Schwarz_free_blocks = 0;
 
     Schwarz_data schwarz_data;
     schwarz_data.A = dcsr_sympat(A_new.blocks[3]);
