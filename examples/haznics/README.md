@@ -8,7 +8,7 @@
 ```
 /bin/sh ./install_haznics.sh
 ``` 
-(this installs all package dependencies: [FEniCS v2019.1.0](https://fenicsproject.org/download/archive/), [FEniCS_ii](https://github.com/MiroK/fenics_ii), [cbc.block](https://github.com/blocknics/cbc.block) )
+(this installs [FEniCS v2019](https://fenicsproject.org/download/archive/) if it is not there, [cbc.block](https://github.com/blocknics/cbc.block) and [baryrat](https://pypi.org/project/baryrat/), and builds hazmath with `haznics=yes`)
 ### Making `import haznics` work
 The Python module is `swig_files/haznics.py` together with `swig_files/_haznics.so`,
 built by `make install` with `haznics=yes`. Python only needs to find the
@@ -53,8 +53,6 @@ python3 test_hxcurl.py
 python3 test_rational_approx.py
 ```
 `test_rational_approx.py` needs [baryrat](https://pypi.org/project/baryrat/).
-If pip refuses to install because the system Python is externally managed, add
-`--break-system-packages` to the pip commands in `install_haznics.sh`.
 
 The Debian/Ubuntu packages of legacy FEniCS use `ufl_legacy`, while cbc.block
 imports `ufl`. The demos import `ufl_compat.py` before cbc.block for this
