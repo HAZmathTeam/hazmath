@@ -245,7 +245,7 @@ int main(int argc, char* argv[]) {
         //        error_extlib(255,__FUNCTION__,"SuiteSparse");
         //        return 0;
 #endif
-        Numeric = factorize_HAZ(time_stepper.At, linear_itparam.linear_print_level);
+        Numeric = factorize_HAZ(time_stepper.At, 0, linear_itparam.linear_print_level);
       }
     } else {
       eliminate_DirichletBC_RHS(bc, &FE, sc, time_stepper.rhs_time, time_stepper.At_noBC, time_stepper.time);

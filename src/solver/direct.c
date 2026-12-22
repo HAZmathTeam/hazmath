@@ -145,12 +145,16 @@ INT directsolve_HAZ(dCSRmat *A,
 
 /***********************************************************************************************/
 /**
- * \fn void* factorize_HAZ(dCSRmat *A,INT print_level)
+ * \fn void* factorize_HAZ(dCSRmat *A,const SHORT is_sym,INT print_level)
  *
  * \brief Performs factorization of A using UMFPACK (Assumes A is in CSR format)
  * \note This routine does factorization only.
  *
  * \param A	       	        Matrix A to be solved (no need of transpose)
+ * \param is_sym            HAZmath factorization (ignored by UMFPACK):
+ *                          1 symmetric, U^T D U; 0 general L D U, the
+ *                          pattern of A must be symmetric; -1 general
+ *                          L D U of A+0*A^T (pattern completed)
  * \param print_level       Flag to print messages to screen
  *
  * \return Numeric	        Stores LU decomposition of A
@@ -165,6 +169,7 @@ INT directsolve_HAZ(dCSRmat *A,
  *
  */
 void* factorize_HAZ(dCSRmat *A,
+                    const SHORT is_sym,
                     INT print_level)
 {
   // Data for Numerical factorization
@@ -190,12 +195,12 @@ void* factorize_HAZ(dCSRmat *A,
   }
 
   // Factorize
-  Numeric = hazmath_factorize(&At,0,print_level);
+  Numeric = hazmath_factorize(&At,is_sym,print_level);
   // Clean up
   dcsr_free(&At);
 #else
   // Factorize
-  Numeric = hazmath_factorize(A,0,print_level);
+  Numeric = hazmath_factorize(A,is_sym,print_level);
   //  error_extlib(252, __FUNCTION__, "SuiteSparse");
   //  return 0;
 #endif
@@ -340,7 +345,7 @@ void* block_factorize_HAZ(block_dCSRmat *bA,
   dCSRmat A = bdcsr_2_dcsr(bA);
 
   // Factorize
-  Numeric = factorize_HAZ(&A,print_level);
+  Numeric = factorize_HAZ(&A,0,print_level);
 
   // Cleanup
   dcsr_free(&A);

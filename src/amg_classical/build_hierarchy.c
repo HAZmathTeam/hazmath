@@ -307,7 +307,7 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
   memset(&coarsest_aux->L_ichol, 0, sizeof(dCSRmat));
   /* Coarsest-level solver: UMFPACK factorization (factorize once, solve many) */
   memset(&coarsest_aux->L_ichol, 0, sizeof(dCSRmat));
-  coarsest_aux->Numeric = factorize_HAZ(&mgl[nlev - 1].A, 0);
+  coarsest_aux->Numeric = factorize_HAZ(&mgl[nlev - 1].A, param->is_sym, 0);
   /* Store transpose for solve_HAZ */
   dcsr_trans(&mgl[nlev - 1].A, &coarsest_aux->At_coarse);
   fprintf(stderr, "RS hierarchy complete: %lld levels (coarsest: UMFPACK direct, n=%lld)\n\n",
@@ -394,7 +394,7 @@ void rs_amg_rebuild_values(AMG_data* mgl, AMG_param* param, const dCSRmat* A_new
     hazmath_free_numeric(&coarsest_aux->Numeric);
     dcsr_free(&coarsest_aux->At_coarse);
   }
-  coarsest_aux->Numeric = factorize_HAZ(&mgl[nlev - 1].A, 0);
+  coarsest_aux->Numeric = factorize_HAZ(&mgl[nlev - 1].A, param->is_sym, 0);
   dcsr_trans(&mgl[nlev - 1].A, &coarsest_aux->At_coarse);
   fprintf(stderr, "AMG values rebuilt: %lld levels\n", (long long)nlev);
 }

@@ -113,7 +113,8 @@ typedef struct {
     REAL  AMG_tol;                  /**< tolerance for AMG if used as preconditioner */
     INT   AMG_maxit;                 /**< number of iterations for AMG used as preconditioner */
     SHORT AMG_coarse_solver;       /**< coarse solver type */
-    SHORT AMG_coarse_scaling;      /**< switch of scaling of the coarse grid correction */
+    SHORT AMG_is_sym;              /**< HAZmath coarsest-level factorization: 1 U^T D U | 0 L D U | -1 L D U of A+0*A^T */
+    SHORT AMG_coarse_scaling;     /**< switch of scaling of the coarse grid correction */
     SHORT AMG_amli_degree;         /**< degree of the polynomial used by AMLI cycle */
     SHORT AMG_nl_amli_krylov_type; /**< type of Krylov method used by nonlinear AMLI cycle */
     INT AMG_Schwarz_levels;        /**< number of levels use Schwarz smoother */
@@ -283,6 +284,11 @@ typedef struct {
     //! seed of the random node order in HEC aggregation: the same seed
     //! gives the same hierarchy
     INT random_seed;
+
+    //! is_sym for the HAZmath coarsest-level factorization (ignored by
+    //! UMFPACK): 1 symmetric, U^T D U; 0 general L D U, pattern of A must
+    //! be symmetric; -1 general L D U of A+0*A^T (pattern completed)
+    SHORT is_sym;
 
 } AMG_param; /**< Parameters for AMG */
 

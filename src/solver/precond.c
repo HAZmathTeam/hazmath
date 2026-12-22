@@ -6290,7 +6290,7 @@ void precond_ra_fenics(REAL *r, REAL *z, void *data)
 	    if(status<SUCCESS)
 	      WARN_STATUS(__FUNCTION__,"dcsr_pcg(...)",status);
             /* void *numeric=NULL;  // prepare for direct solve.
-            numeric=factorize_HAZ(&(mgl[i][0].A),0);
+            numeric=factorize_HAZ(&(mgl[i][0].A), 0,0);
             solver_flag=(INT )solve_HAZ(&(mgl[i][0].A),	\
                               &r_vec,		\
                               &update,		\

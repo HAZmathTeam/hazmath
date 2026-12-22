@@ -1485,7 +1485,7 @@ static SHORT amg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
             dcsr_transz(&mgl[lvl].A, NULL, &A_tran);
             dcsr_cp(&A_tran, &mgl[lvl].A);
             dcsr_free(&A_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, param->is_sym, 0);
             break;
         }
 	  //#endif
@@ -1735,7 +1735,7 @@ static SHORT amg_setup_smoothP_smoothR(AMG_data *mgl,
       //     fasp_dcsr_sort(&Ac_tran);
       dcsr_cp(&Ac_tran, &mgl[lvl].A);
       dcsr_free(&Ac_tran);
-      mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0, 0);
+      mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, param->is_sym, 0);
       break;
     }
 	    //#endif
@@ -1976,7 +1976,7 @@ static SHORT famg_setup_unsmoothP_unsmoothR(AMG_data *mgl,
             //     fasp_dcsr_sort(&Ac_tran);
             dcsr_cp(&Ac_tran, &mgl[lvl].A);
             dcsr_free(&Ac_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, param->is_sym, 0);
             break;
         }
 	  //#endif
@@ -2212,7 +2212,7 @@ static SHORT famg_setup_smoothP_smoothR(AMG_data *mgl,
             //     fasp_dcsr_sort(&Ac_tran);
             dcsr_cp(&Ac_tran, &mgl[lvl].A);
             dcsr_free(&Ac_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, 0, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].A, param->is_sym, 0);
             break;
         }
 	  //#endif
@@ -2429,7 +2429,7 @@ static SHORT amg_setup_unsmoothP_unsmoothR_bsr(AMG_data_bsr   *mgl,
             dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
             dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
             dcsr_free(&Ac_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, param->is_sym, 0);
             break;
         }
 	  //#endif
@@ -2684,7 +2684,7 @@ static SHORT amg_setup_general_bdcsr(AMG_data_bdcsr *mgl,
       dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
       dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
       dcsr_free(&Ac_tran);
-      mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0, 0);
+      mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, param->is_sym, 0);
       break;
     }
 	  //#endif
@@ -2899,7 +2899,7 @@ static SHORT amg_setup_bdcsr_metric(AMG_data_bdcsr *mgl,
             dcsr_transz(&mgl[lvl].Ac, NULL, &Ac_tran);
             dcsr_cp(&Ac_tran, &mgl[lvl].Ac);
             dcsr_free(&Ac_tran);
-            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, 0, 0);
+            mgl[lvl].Numeric = hazmath_factorize(&mgl[lvl].Ac, param->is_sym, 0);
             break;
         }
 	  //#endif

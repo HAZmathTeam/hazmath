@@ -689,6 +689,17 @@ void param_input (const char *filenm,		\
             fgets(buffer,maxb,fp); // skip rest of line
         }
 
+        else if (strcmp(buffer,"AMG_is_sym")==0) {
+            val = fscanf(fp,"%s",buffer);
+            if (val!=1 || strcmp(buffer,"=")!=0) {
+                status = ERROR_INPUT_PAR; break;
+            }
+            val = fscanf(fp,"%lld",&long_ibuff); ibuff=(INT )long_ibuff;
+            if (val!=1) { status = ERROR_INPUT_PAR; break; }
+            inparam->AMG_is_sym = ibuff;
+            fgets(buffer,maxb,fp); // skip rest of line
+        }
+
         else if (strcmp(buffer,"AMG_coarse_scaling")==0) {
             val = fscanf(fp,"%s",buffer);
             if (val!=1 || strcmp(buffer,"=")!=0) {

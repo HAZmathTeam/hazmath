@@ -82,6 +82,7 @@ AMG_postsmooth_iter		= 1
 
 AMG_coarse_dof			= 100
 AMG_coarse_solver		= 32    % coarsest solver: 0 iterative | 32 direct (direct.c: UMFPACK if hazmath is built with SuiteSparse, otherwise the HAZmath solver with AMD ordering)
+AMG_is_sym		= 0     % HAZmath coarsest-level LDU (ignored by UMFPACK): 1 U^T D U | 0 L D U, pattern of A must be symmetric | -1 L D U of A+0*A^T
 AMG_coarse_scaling		= ON	% OFF | ON
 
 AMG_amli_degree          	= 2     % degree of the polynomial used by AMLI cycle

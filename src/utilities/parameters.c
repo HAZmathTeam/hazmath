@@ -121,6 +121,7 @@ void param_input_init (input_param *inparam)
     inparam->AMG_Schwarz_levels       = 0;
     inparam->AMG_Schwarz_blocks       = 0;
     inparam->AMG_coarse_scaling       = OFF;
+    inparam->AMG_is_sym               = 0;
     inparam->AMG_amli_degree          = 1;
     inparam->AMG_nl_amli_krylov_type  = 2;
     inparam->AMG_fpwr                 = 1.0;
@@ -179,6 +180,7 @@ void param_amg_init (AMG_param *amgparam)
     amgparam->relaxation           = 1.0;
     amgparam->polynomial_degree    = 2;
     amgparam->coarse_scaling       = OFF;
+    amgparam->is_sym               = 0;
     amgparam->amli_degree          = 2;
     amgparam->amli_coef            = NULL;
     amgparam->nl_amli_krylov_type  = SOLVER_VFGMRES;
@@ -339,6 +341,7 @@ void param_amg_set (AMG_param *amgparam,
     amgparam->coarse_solver        = inparam->AMG_coarse_solver;
     amgparam->coarse_dof           = inparam->AMG_coarse_dof;
     amgparam->coarse_scaling       = inparam->AMG_coarse_scaling;
+    amgparam->is_sym               = inparam->AMG_is_sym;
     amgparam->amli_degree          = inparam->AMG_amli_degree;
     amgparam->amli_coef            = NULL;
     amgparam->nl_amli_krylov_type  = inparam->AMG_nl_amli_krylov_type;
@@ -400,6 +403,7 @@ void param_amg_cp (AMG_param *amgparam1,
     amgparam2->coarse_solver        = amgparam1->coarse_solver;
     amgparam2->coarse_dof           = amgparam1->coarse_dof;
     amgparam2->coarse_scaling       = amgparam1->coarse_scaling;
+    amgparam2->is_sym               = amgparam1->is_sym;
     amgparam2->amli_degree          = amgparam1->amli_degree;
 
     // amgparam2 gets its own copy of the coefficients (param_amg_init leaves
@@ -536,6 +540,7 @@ void param_amg_print (AMG_param *amgparam)
         printf("AMG coarse dof:                    %lld\n", (long long )amgparam->coarse_dof);
         printf("AMG coarse solver type:            %lld\n", (long long )amgparam->coarse_solver);
         printf("AMG scaling of coarse correction:  %lld\n", (long long )amgparam->coarse_scaling);
+        printf("AMG coarsest is_sym (HAZmath LDU): %lld\n", (long long )amgparam->is_sym);
         printf("AMG smoother type:                 %lld\n", (long long )amgparam->smoother);
         printf("AMG num of presmoothing:           %lld\n", (long long )amgparam->presmooth_iter);
         printf("AMG num of postsmoothing:          %lld\n", (long long )amgparam->postsmooth_iter);

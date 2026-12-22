@@ -26,3 +26,4 @@ linear_stop_type		    = 1     % 1 ||r||/||b|| | 2 ||r||_B/||b||_B | % 3 ||r||/||
 linear_restart 			    = 100		% restart for GMRes
 linear_precond_type		  = 2		%  0 Null | 1 Diag | 2 AMG
 AMG_coarse_solver	  = 32		% coarsest-level solver of AMG: 0 default (PCG) | 32 UMFPACK (direct)
+AMG_is_sym		= 0     % HAZmath coarsest-level LDU (ignored by UMFPACK): 1 U^T D U | 0 L D U, pattern of A must be symmetric | -1 L D U of A+0*A^T

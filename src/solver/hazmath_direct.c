@@ -647,6 +647,67 @@ static void numeric_factor_gen(const SHORT is_sym,		\
 }
 /**************************************************************************/
 /**
+ * \fn static INT dcsr_complete_pattern(dCSRmat *A, dCSRmat *B)
+ *
+ * \brief If the pattern of the square matrix A is not symmetric, forms
+ *        B = A + 0*A^T: the pattern of B is the union of the patterns
+ *        of A and A^T, the values are those of A, and the entries
+ *        present only in A^T are explicit zeros. Columns of B are
+ *        sorted. Cost O(n+nnz): two transpositions and a merge of
+ *        row i of A with row i of A^T.
+ *
+ * \return 0 if the pattern of A is symmetric (B is not formed);
+ *         1 otherwise (B is allocated here).
+ *
+ */
+static INT dcsr_complete_pattern(dCSRmat *A, dCSRmat *B)
+{
+  const INT n=A->row, nnz=A->nnz;
+  INT i,ka,kt,ea,et,k;
+  dCSRmat AT=dcsr_create(n,n,nnz), As=dcsr_create(n,n,nnz);
+  dcsr_transz(A,NULL,&AT);   /* A^T, sorted columns */
+  dcsr_transz(&AT,NULL,&As); /* A, sorted columns */
+  INT *ib=(INT *)calloc(n+1,sizeof(INT));
+  /* count the entries in each row of the union */
+  for(i=0;i<n;++i){
+    ka=As.IA[i]; ea=As.IA[i+1]; kt=AT.IA[i]; et=AT.IA[i+1]; k=0;
+    while((ka<ea) || (kt<et)){
+      if(kt>=et) ka++;
+      else if(ka>=ea) kt++;
+      else if(As.JA[ka]<AT.JA[kt]) ka++;
+      else if(AT.JA[kt]<As.JA[ka]) kt++;
+      else {ka++; kt++;}
+      k++;
+    }
+    ib[i+1]=ib[i]+k;
+  }
+  if(ib[n]==nnz){
+    /* pattern(A^T) is contained in pattern(A) and has the same size */
+    free(ib); dcsr_free(&AT); dcsr_free(&As);
+    return 0;
+  }
+  B->row=n; B->col=n; B->nnz=ib[n]; B->IA=ib;
+  B->JA=(INT *)calloc(B->nnz,sizeof(INT));
+  B->val=(REAL *)calloc(B->nnz,sizeof(REAL));
+  /* fill: value of A where A has an entry, 0 where only A^T has one */
+  for(i=0;i<n;++i){
+    ka=As.IA[i]; ea=As.IA[i+1]; kt=AT.IA[i]; et=AT.IA[i+1]; k=ib[i];
+    while((ka<ea) || (kt<et)){
+      if((kt>=et) || ((ka<ea) && (As.JA[ka]<AT.JA[kt]))){
+	B->JA[k]=As.JA[ka]; B->val[k]=As.val[ka]; ka++;
+      } else if((ka>=ea) || (AT.JA[kt]<As.JA[ka])){
+	B->JA[k]=AT.JA[kt]; B->val[k]=0e0; kt++;
+      } else {
+	B->JA[k]=As.JA[ka]; B->val[k]=As.val[ka]; ka++; kt++;
+      }
+      k++;
+    }
+  }
+  dcsr_free(&AT); dcsr_free(&As);
+  return 1;
+}
+/**************************************************************************/
+/**
  * \fn void* run_hazmath_factorize(dCSRmat *A,ivector *p,INT print_level,
  *                                  void *more_params)
  *
@@ -674,8 +735,6 @@ static void numeric_factor_gen(const SHORT is_sym,		\
 void *run_hazmath_factorize(dCSRmat *A, INT print_level,	\
 			     void *more_params)
 {
-  // as of now, A is assumed to have symmetric pattern for the symbolic factorization numeric factorization.
-
   SHORT is_sym,use_perm,permute_algorithm;
   SHORT *mpar=(SHORT *)more_params;
   if(more_params!=NULL){
@@ -687,6 +746,30 @@ void *run_hazmath_factorize(dCSRmat *A, INT print_level,	\
     use_perm=1;
     permute_algorithm=0;
   }
+  // the symbolic factorization needs a symmetric pattern. If the
+  // pattern of A is not symmetric: with is_sym=-1, A+0*A^T is
+  // factorized (general L D U); otherwise stop.
+  dCSRmat Afull;
+  INT completed=dcsr_complete_pattern(A,&Afull);
+  if(completed){
+    if(is_sym==-1){
+      if(print_level>PRINT_NONE)
+	fprintf(stderr,"\n%%%%%% WARNING(%s): nonsymmetric pattern; factorizing A+0*A^T (%lld explicit zeros added)\n", \
+		__FUNCTION__,(long long )(Afull.nnz-A->nnz));
+      A=&Afull;
+    } else {
+      fprintf(stderr,"\n%%%%%% ERROR(%s): the pattern of A is not symmetric (is_sym=%lld).\n" \
+	      "%%%%%% To factorize A+0*A^T (A with explicit zeros added to make its pattern symmetric), set is_sym=-1:\n" \
+	      "%%%%%%   in AMG (coarsest level): set amgparam.is_sym=-1 (input file: AMG_is_sym = -1);\n" \
+	      "%%%%%%   direct solve: factorize_HAZ(A,-1,print_level) or hazmath_factorize(A,-1,print_level);\n" \
+	      "%%%%%%   otherwise set more_params[0]=-1 where run_hazmath_factorize is called with is_sym=0\n" \
+	      "%%%%%%   (src/solver/direct.c: directsolve_HAZ; src/solver/haz_multigraph.c).\n", \
+	      __FUNCTION__,(long long )is_sym);
+      dcsr_free(&Afull);
+      check_error(ERROR_INPUT_PAR,__FUNCTION__);
+    }
+  }
+  if(is_sym==-1) is_sym=0; // -1 means general L D U after completing the pattern
   INT n,nnz;
   // size of the output structure. 
   size_t total=2*sizeof(dCSRmat) + 1*sizeof(dvector) + 3*sizeof(SHORT) + 1*sizeof(ivector);
@@ -772,7 +855,8 @@ void *run_hazmath_factorize(dCSRmat *A, INT print_level,	\
   dcsr_free(&AU);
   dcsr_free(&AL);
   dvec_free(&adiag);
-  return (void *)Num; 
+  if(completed) dcsr_free(&Afull);
+  return (void *)Num;
 }
 /********************************************************************/
 /**

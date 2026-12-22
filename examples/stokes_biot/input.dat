@@ -25,3 +25,4 @@ nquad	= 5	% Quadrature nodes each direction
 %---------------%
 AMG_type       = C  % C: classical Ruge-Stuben (V-cycle) | UA: unsmoothed aggregation
 AMG_cycle_type = A  % cycle for UA only: V | W | A (AMLI)
+AMG_is_sym		= 0     % HAZmath coarsest-level LDU (ignored by UMFPACK): 1 U^T D U | 0 L D U, pattern of A must be symmetric | -1 L D U of A+0*A^T
