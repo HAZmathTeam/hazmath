@@ -37,7 +37,7 @@ else()
     set(HAZNICSX_WITH_LAPACK FALSE)
   endif()
 endif()
-# the rational approximation (RA) needs libhazmath compiled with LAPACK
+# the rational approximation (RA) works with and without LAPACK ---ltz
 if(HAZNICSX_WITH_LAPACK)
   set(HAZNICSX_WITH_LAPACK 1)
 else()

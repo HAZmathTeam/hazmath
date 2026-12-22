@@ -829,7 +829,7 @@ NB_MODULE(_haznicsx, m)
       "fit is on [0, 1]: scaling_a / scaling_m times the largest eigenvalue "
       "of M^-1 A should not exceed 1.");
 
-  // Whether libhazmath has LAPACK, which ra needs
+  // Whether libhazmath has LAPACK (ra works with and without it ---ltz)
   m.attr("HAS_LAPACK") = static_cast<bool>(HAZNICSX_WITH_LAPACK);
   // Size in bytes of HAZmath's index type INT (4 or 8)
   m.attr("INT_SIZE") = sizeof(INT);

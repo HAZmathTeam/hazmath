@@ -110,7 +110,7 @@ jobs:
           prefix: ${{ env.PREFIX }}
           build-type: Debug
           c-flags: ${{ env.SAN_FLAGS }}
-          lapack: "ON"  # so that the RA preconditioner is tested too
+          lapack: "ON"  # optional, the RA preconditioner works without it too ---ltz
 
       - name: Install haznicsx with sanitizers
         run: |
@@ -153,7 +153,7 @@ jobs:
       - uses: ./.github/actions/install-hazmath
         with:
           prefix: ${{ env.PREFIX }}
-          lapack: "ON"  # the RA preconditioner needs LAPACK
+          lapack: "ON"  # optional, the RA preconditioner works without it too ---ltz
 
       - name: Install haznicsx
         run: |
@@ -179,7 +179,7 @@ jobs:
       - uses: ./.github/actions/install-hazmath
         with:
           prefix: ${{ env.PREFIX }}
-          lapack: "ON"  # the RA preconditioner needs LAPACK
+          lapack: "ON"  # optional, the RA preconditioner works without it too ---ltz
 
       - name: Install haznicsx
         run: |

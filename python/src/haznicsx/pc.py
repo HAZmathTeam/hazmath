@@ -422,10 +422,10 @@ class HazmathRA(HazmathAMG):
                 HAZmath defaults.
 
         Raises:
-            RuntimeError: If libhazmath has no LAPACK.
             ImportError: If ``scaling_a`` is ``None`` and petsc4py or
                 slepc4py is not installed.
         """
+        # works with and without LAPACK, docstring corrected ---ltz
         _check_ra_available(scaling_a)
         super().__init__(param)
         self.M = M

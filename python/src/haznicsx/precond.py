@@ -283,7 +283,6 @@ def _check_ra_available(scaling_a: float | None) -> None:
         scaling_a: The ``scaling_a`` that :func:`ra` will get.
 
     Raises:
-        RuntimeError: If libhazmath has no LAPACK.
         ImportError: If ``scaling_a`` is ``None`` and petsc4py or slepc4py
             cannot be imported.
     """
@@ -379,9 +378,9 @@ def ra(
             out of range.
         ImportError: If ``scaling_a`` is ``None`` and petsc4py or slepc4py
             is not installed.
-        RuntimeError: If libhazmath has no LAPACK (needed for the AAA
-            algorithm), or the HAZmath setup fails.
+        RuntimeError: If the HAZmath setup fails.
     """
+    # works with and without LAPACK, docstring corrected ---ltz
     param = AMGParam() if param is None else param
     # the cheap checks first: the default scaling_a needs an eigenvalue solve
     _hz.check_ra(A, M, s, t, alpha, beta, scaling_m, ra_tol, param)
