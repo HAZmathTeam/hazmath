@@ -3,10 +3,12 @@
  *  Created by James Adler, Xiaozhe Hu, and Ludmil Zikatanov on 8/19/15.
  *  Copyright 2015__HAZMATH__. All rights reserved.
  *
- * \brief Eigenvalue computations using LAPACK
+ * \brief Eigenvalue computations using LAPACK, and the smallest singular
+ *        value and its vector without LAPACK
  *
  */
 
+#include <float.h>
 #include "hazmath.h"
 INT eigsymm(dCSRmat *A,dCSRmat *B,REAL *evalues, REAL *evectors)
 {
@@ -201,3 +203,120 @@ INT svdgeneral(INT nrow, INT ncol, REAL *a,REAL *smin, REAL *w)
 /*---------------------------------*/
 /*--        End of File          --*/
 /*---------------------------------*/
+/**********************************************************************/
+/*!
+ * \fn INT svd_smallest(INT nrow, INT ncol, REAL *a, REAL *smin, REAL *w)
+ *
+ * \brief Smallest singular value of a and its right singular vector, without
+ *        LAPACK: Householder QR, then one-sided Jacobi on R.
+ *
+ * \param nrow   number of rows of a
+ * \param ncol   number of columns of a
+ * \param a      full matrix (nrow x ncol), stored by rows; not changed
+ *
+ * \return smin  the smallest of the min(nrow,ncol) singular values
+ * \return w     the corresponding right singular vector (ncol)
+ * \return       0 if successful, 1 if Jacobi did not converge
+ *
+ * \note The arguments are as in svdgeneral(), which uses LAPACK. The
+ *       computations are in REAL16: in double precision w is not accurate
+ *       enough for the AAA algorithm. If long double is the same as double,
+ *       svdgeneral() is called when LAPACK is available.
+ */
+INT svd_smallest(INT nrow, INT ncol, REAL *a, REAL *smin, REAL *w)
+{
+#if WITH_LAPACK && (LDBL_MANT_DIG <= DBL_MANT_DIG)
+  return svdgeneral(nrow,ncol,a,smin,w);
+#else
+  const INT maxsweeps=60;
+  const INT n=ncol;
+  const INT m=(nrow>ncol)?nrow:ncol; // zero rows are added if nrow<ncol
+  const INT mnmin=(nrow<ncol)?nrow:ncol;
+  INT i,j,k,p,q,sweep,rotated=1;
+  REAL16 alpha,beta,gamma,zeta,c,s,t,d,v0,tau,xi,tiny;
+  REAL16 *x,*y,*vp,*vq;
+  // r[] and v[] are stored by columns
+  REAL16 *r=(REAL16 *)calloc(m*n,sizeof(REAL16));
+  REAL16 *v=(REAL16 *)calloc(n*n,sizeof(REAL16));
+  REAL16 *sigma=(REAL16 *)calloc(n,sizeof(REAL16));
+  tiny=0e0;
+  for(i=0;i<nrow;i++){
+    for(j=0;j<n;j++){
+      r[j*m+i]=(REAL16 )a[i*n+j];
+      tiny+=r[j*m+i]*r[j*m+i];
+    }
+  }
+  // columns with norm <= tiny are zero up to rounding
+  tiny=n*LDBL_EPSILON*sqrtl(tiny);
+  // Householder QR; only R is needed
+  for(k=0;k<n && k<m-1;k++){
+    x=r+k*m;
+    s=0e0;
+    for(i=k;i<m;i++) s+=x[i]*x[i];
+    if(s==0e0) continue;
+    d=(x[k]>0e0)?-sqrtl(s):sqrtl(s);
+    v0=x[k]-d;
+    tau=-v0/d;
+    for(i=k+1;i<m;i++) x[i]/=v0;
+    for(j=k+1;j<n;j++){
+      y=r+j*m;
+      s=y[k];
+      for(i=k+1;i<m;i++) s+=x[i]*y[i];
+      s*=tau;
+      y[k]-=s;
+      for(i=k+1;i<m;i++) y[i]-=s*x[i];
+    }
+    x[k]=d;
+    for(i=k+1;i<m;i++) x[i]=0e0;
+  }
+  // one-sided Jacobi: rotate the columns of R until they are orthogonal
+  for(j=0;j<n;j++) v[j*n+j]=1e0;
+  for(sweep=0;sweep<maxsweeps && rotated;sweep++){
+    rotated=0;
+    for(p=0;p<n-1;p++){
+      for(q=p+1;q<n;q++){
+	x=r+p*m;
+	y=r+q*m;
+	alpha=0e0; beta=0e0; gamma=0e0;
+	for(i=0;i<n;i++){
+	  alpha+=x[i]*x[i];
+	  beta+=y[i]*y[i];
+	  gamma+=x[i]*y[i];
+	}
+	alpha=sqrtl(alpha);
+	beta=sqrtl(beta);
+	if(alpha<=tiny || beta<=tiny || fabsl(gamma)<=n*LDBL_EPSILON*alpha*beta) continue;
+	rotated=1;
+	zeta=(beta-alpha)*(beta+alpha)/(2e0*gamma);
+	t=((zeta>=0e0)?1e0:-1e0)/(fabsl(zeta)+sqrtl(1e0+zeta*zeta));
+	c=1e0/sqrtl(1e0+t*t);
+	s=c*t;
+	vp=v+p*n;
+	vq=v+q*n;
+	for(i=0;i<n;i++){
+	  xi=x[i];  x[i]=c*xi-s*y[i];    y[i]=s*xi+c*y[i];
+	  xi=vp[i]; vp[i]=c*xi-s*vq[i];  vq[i]=s*xi+c*vq[i];
+	}
+      }
+    }
+  }
+  // the singular values are the norms of the columns; take the mnmin-th largest
+  for(j=0;j<n;j++){
+    s=0e0;
+    for(i=0;i<n;i++) s+=r[j*m+i]*r[j*m+i];
+    sigma[j]=sqrtl(s);
+  }
+  k=0;
+  for(p=0;p<mnmin;p++){
+    if(p>0) sigma[k]=-1e0; // already counted
+    k=0;
+    for(j=1;j<n;j++) if(sigma[j]>sigma[k]) k=j;
+  }
+  *smin=(REAL )sigma[k];
+  for(i=0;i<n;i++) w[i]=(REAL )v[k*n+i];
+  free(r);
+  free(v);
+  free(sigma);
+  return rotated;
+#endif
+}

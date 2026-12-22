@@ -271,14 +271,6 @@ REAL get_rpzwf(INT numval,REAL16 *z, REAL16 *f,		\
 	       REAL tolaaa,
 	       INT print_level)
 {
-#if !WITH_LAPACK
-  // the AAA algorithm needs the SVD from LAPACK (svdgeneral would end the
-  // program): report it and return rpzwf[0] == NULL instead
-  fprintf(stderr,"\n### HAZMATH ERROR: %s: the AAA algorithm needs LAPACK, but libhazmath was built without it\n",__FUNCTION__);
-  rpzwf[0]=NULL;
-  m_out[0]=0;
-  return -1e0;
-#endif
   /*
    *  \param mmax_in is the max number of
    *  nodes taking part in the interpolation, mmax_in should be much
@@ -380,7 +372,7 @@ REAL get_rpzwf(INT numval,REAL16 *z, REAL16 *f,		\
 	x21d[krow*m+j]=(REAL )((f[k]-f[j])/(z[k]-z[j]));
       }
     }
-    INT info=svdgeneral(numval,m,x21d,&smin,wd);
+    INT info=svd_smallest(numval,m,x21d,&smin,wd);
     /////////    if(m>1) print_full_mat(m,1,wd,"wd");    
     if(info!=0){
       fprintf(stdout,"\n%% *** HAZMATH WARNING*** IN %s: SVD-INFO IS NOT ZERO; INFO=%lld;\n",__FUNCTION__,(long long )info);

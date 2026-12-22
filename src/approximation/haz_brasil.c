@@ -86,7 +86,7 @@ static void bary_interpolate(barycentric_t *bary, const REAL *nodes, const REAL 
 
   /* allocate Loewner matrix (size n x (n + 1))
    *
-   * Added an additional last row set to 0 for now because svdgeneral() gives
+   * Added an additional last row set to 0 for now because svd_smallest() gives
    * us the singular vector for the n-th (nonzero) singular value otherwise; what
    * we want is the vector spanning the null space (belonging to sigma_{n+1} = 0).
    */
@@ -107,7 +107,7 @@ static void bary_interpolate(barycentric_t *bary, const REAL *nodes, const REAL 
 
   // weight vector = vector in the null space of L
   REAL smin = 0.0;
-  INT info = svdgeneral(n + 1, n + 1, L, &smin, bary->w);
+  INT info = svd_smallest(n + 1, n + 1, L, &smin, bary->w);
   if (info) {
     fprintf(stderr, "\n%% *** HAZMATH WARNING*** IN %s: SVD-INFO IS NOT ZERO; INFO=%lld;\n", __FUNCTION__, (long long )info);
   }
