@@ -45,23 +45,16 @@ python3 run_solver_dolfinx.py -n 32
 Neither script above needs SWIG or legacy FEniCS. Up to December 2026 HAZmath
 also had a SWIG module, `haznics`, for legacy FEniCS, with the metric AMG
 solvers `fenics_metric_amg_solver*` and `fenics_metric_solver_xd_1d`. That
-version, with its FEniCS demos, is in the branch `haznics-swig`:
+version, with its FEniCS demos, is commit `e1dbb877`:
 
 ```
-git clone -b haznics-swig https://github.com/HAZmathTeam/hazmath.git hazmath-swig
+git clone https://github.com/HAZmathTeam/hazmath.git hazmath-swig
 cd hazmath-swig
+git checkout e1dbb877
 ```
 
-Build and check the module, from `hazmath-swig`:
-
-```
-make config shared=yes suitesparse=yes lapack=yes haznics=yes
-make install
-PYTHONPATH=swig_files python3 -c "import haznics; print(haznics.__file__)"
-```
-
-It needs SWIG >= 4.0; see `../haznicsx/README.md` for the other requirements
-(FEniCS 2019.1, cbc.block, FEniCS_ii) and for running the demos.
+Then `cd examples/haznics`, `sh install_haznics.sh` and, in bash,
+`source setup.rc`; see `../haznicsx/README.md` for what this installs.
 
 ---
 

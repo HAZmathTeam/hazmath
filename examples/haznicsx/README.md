@@ -58,32 +58,27 @@ The library tests of haznicsx are in `python/tests` (`python3 -m pytest python/t
 
 ### The older version with SWIG and FEniCS
 Up to December 2026 HAZmath had a SWIG module, `haznics`, and these demos used
-it with legacy FEniCS and cbc.block. That version is in the branch
-`haznics-swig`. To get it in a separate directory:
+it with legacy FEniCS and cbc.block. The last version with it is
+commit `e1dbb877`. To get it in a separate directory:
 ```
-git clone -b haznics-swig https://github.com/HAZmathTeam/hazmath.git hazmath-swig
+git clone https://github.com/HAZmathTeam/hazmath.git hazmath-swig
 cd hazmath-swig
+git checkout e1dbb877
 ```
-(or, in a clone you already have, `git worktree add ../hazmath-swig haznics-swig`.)
+(or, in a clone you already have, `git worktree add ../hazmath-swig e1dbb877`.)
 
 It needs SWIG >= 4.0, CMake, a C and a Fortran compiler, the Python headers and
-numpy, SuiteSparse and LAPACK. Build and check the module, from `hazmath-swig`:
+numpy, SuiteSparse and LAPACK. Then, in bash, from `hazmath-swig`:
 ```
-make config shared=yes suitesparse=yes lapack=yes haznics=yes
-make install
-PYTHONPATH=swig_files python3 -c "import haznics; print(haznics.__file__)"
-```
-The demos are in `examples/haznics` of that version. They also need
-[FEniCS 2019.1](https://fenicsproject.org/download/archive/),
-[cbc.block](https://github.com/blocknics/cbc.block) and
-[FEniCS_ii](https://github.com/MiroK/fenics_ii). The script
-`examples/haznics/install_haznics.sh` installs them (read it first), and
-`examples/haznics/README.md` there has the details. Then, in bash:
-```
-source examples/haznics/setup.rc
 cd examples/haznics
+sh install_haznics.sh
+source setup.rc
 python3 poisson.py
 ```
+The script installs legacy FEniCS if it is not there (with `sudo apt-get`), and
+[cbc.block](https://github.com/blocknics/cbc.block) and
+[baryrat](https://pypi.org/project/baryrat/) for the current user, and builds
+HAZmath with `haznics=yes`. `examples/haznics/README.md` there has the details.
 
 `haznicsx` does not have all that `haznics` had: the block (`block_dCSRmat`)
 version of metric AMG, the BSR AMG, and direct calls to the functions in
