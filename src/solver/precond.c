@@ -117,6 +117,123 @@ inline static void WARN_STATUS(const char *function_name,const char *call_to, co
   fprintf(stderr,"\n\n%%%% ****WARNING in %s: status=%lld after exiting %s (WHILE SUCCESS .EQ. %lld)\n\n", \
 	  function_name,  (long long )status,call_to,  (long long )SUCCESS);
 }
+
+/***********************************************************************************************/
+/**
+ * \fn static void amg_fgmres(AMG_data *mgl, AMG_param *amgparam, dvector *b, dvector *x, const REAL tol)
+ * \brief Solve with the matrix of the finest level of mgl by FGMRES, preconditioned by AMG
+ *
+ * \param mgl       Pointer to the AMG hierarchy
+ * \param amgparam  Pointer to the AMG parameters
+ * \param b         Pointer to the right hand side
+ * \param x         Pointer to the solution (on input: the initial guess)
+ * \param tol       Tolerance for the relative residual
+ */
+static void amg_fgmres(AMG_data *mgl,
+                       AMG_param *amgparam,
+                       dvector *b,
+                       dvector *x,
+                       const REAL tol)
+{
+    precond_data pcdata = {0};
+    param_amg_to_prec_shared(&pcdata, amgparam);
+    pcdata.max_levels = mgl[0].num_levels;
+    pcdata.mgl_data = mgl;
+
+    precond pc; pc.data = &pcdata;
+    pc.fct = precond_amg;
+
+    dcsr_pvfgmres(&mgl[0].A, b, x, &pc, tol, 100, 100, 1, 1);
+}
+
+/* which blocks precond_block_apply uses, and how it solves the diagonal ones */
+typedef enum { BLOCK_DIAG, BLOCK_LOWER, BLOCK_UPPER } block_shape;
+typedef enum { SOLVE_DIRECT, SOLVE_AMG, SOLVE_AMG_FGMRES } block_solver;
+
+/***********************************************************************************************/
+/**
+ * \fn static void precond_block_apply(REAL *r, REAL *z, void *data, const INT nb,
+ *                                     const block_shape shape, const block_solver solver, const REAL tol)
+ * \brief block diagonal, lower or upper triangular preconditioning (nb x nb block matrix)
+ *
+ * \param r       Pointer to the vector needs preconditioning
+ * \param z       Pointer to preconditioned vector
+ * \param data    Pointer to precondition data
+ * \param nb      Number of diagonal blocks
+ * \param shape   BLOCK_DIAG, BLOCK_LOWER or BLOCK_UPPER
+ * \param solver  Diagonal blocks: SOLVE_DIRECT, SOLVE_AMG (cycles) or SOLVE_AMG_FGMRES
+ * \param tol     Tolerance of FGMRES (not used by the other two)
+ *
+ * \note Off-diagonal blocks that are NULL are skipped. The code is from the functions
+ *       precond_block_{diag,lower,upper}_{2,3,4,5}* by Xiaozhe Hu, which now call this one.
+ */
+static void precond_block_apply(REAL *r,
+                                REAL *z,
+                                void *data,
+                                const INT nb,
+                                const block_shape shape,
+                                const block_solver solver,
+                                const REAL tol)
+{
+    precond_block_data *precdata = (precond_block_data *)data;
+    dCSRmat *A_diag = precdata->A_diag;
+    AMG_param *amgparam = precdata->amgparam;
+    dvector *tempr = &(precdata->r);
+    dvector ri, zi;
+    INT i, j, k, istart, jstart, N = 0;
+
+    for (i=0; i<nb; ++i) N += A_diag[i].row;
+
+    // back up r, setup z;
+    array_cp(N, r, tempr->val);
+    array_set(N, z, 0.0);
+
+    for (k=0; k<nb; ++k)
+    {
+        // the upper triangular one starts from the last block
+        i = (shape == BLOCK_UPPER) ? nb-1-k : k;
+
+        istart = 0;
+        for (j=0; j<i; ++j) istart += A_diag[j].row;
+
+        // ri = ri - A_ij*zj, for the blocks j that are already solved
+        if (shape != BLOCK_DIAG)
+        {
+            dCSRmat **blocks = precdata->Abcsr->blocks;
+            jstart = 0;
+            for (j=0; j<nb; ++j)
+            {
+                if (((shape == BLOCK_LOWER) ? (j<i) : (j>i)) && blocks[i*nb+j] != NULL)
+                    dcsr_aAxpy(-1.0, blocks[i*nb+j], &(z[jstart]), &(r[istart]));
+                jstart += A_diag[j].row;
+            }
+        }
+
+        ri.row = A_diag[i].row; ri.val = &(r[istart]);
+        zi.row = A_diag[i].row; zi.val = &(z[istart]);
+
+        // Preconditioning A_ii block
+        if (solver == SOLVE_DIRECT)
+        {
+            hazmath_solve(&A_diag[i], &ri, &zi, precdata->LU_diag[i], 0);
+        }
+        else if (solver == SOLVE_AMG)
+        {
+            AMG_data *mgl = precdata->mgl[i];
+            mgl->b.row = ri.row; array_cp(ri.row, ri.val, mgl->b.val); // residual is an input
+            mgl->x.row = ri.row; dvec_set(ri.row, &mgl->x, 0.0);
+            for (j=0; j<amgparam->maxit; ++j) mgcycle(mgl, amgparam);
+            array_cp(zi.row, mgl->x.val, zi.val);
+        }
+        else
+        {
+            amg_fgmres(precdata->mgl[i], amgparam, &ri, &zi, tol);
+        }
+    }
+
+    // restore r
+    array_cp(N, tempr->val, r);
+}
 /*---------------------------------*/
 /*--      Public Functions       --*/
 /*---------------------------------*/
@@ -1493,47 +1610,7 @@ void precond_block_diag_2(REAL *r,
                           REAL *z,
                           void *data)
 {
-  //#if WITH_SUITESPARSE
-  precond_block_data *precdata=(precond_block_data *)data;
-  dCSRmat *A_diag = precdata->A_diag;
-  dvector *tempr = &(precdata->r);
-
-  const INT N0 = A_diag[0].row;
-  const INT N1 = A_diag[1].row;
-  const INT N = N0 + N1;
-
-  // back up r, setup z;
-  array_cp(N, r, tempr->val);
-  array_set(N, z, 0.0);
-
-  // prepare
-  //#if  WITH_UMFPACK
-  void **LU_diag = precdata->LU_diag;
-  dvector r0, r1, z0, z1;
-
-  r0.row = N0; z0.row = N0;
-  r1.row = N1; z1.row = N1;
-
-  r0.val = r; r1.val = &(r[N0]);
-  z0.val = z; z1.val = &(z[N0]);
-  //#endif
-
-  // Preconditioning A00 block
-  //#if  WITH_UMFPACK
-  /* use UMFPACK direct solver */
-  hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-  //#endif
-
-  // Preconditioning A11 block
-  //#if  WITH_UMFPACK
-  /* use UMFPACK direct solver */
-  hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-  //#endif
-
-  // restore r
-  array_cp(N, tempr->val, r);
-
-  //#endif
+    precond_block_apply(r, z, data, 2, BLOCK_DIAG, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -1550,50 +1627,10 @@ void precond_block_diag_2(REAL *r,
  * \date   08/08/2018
  */
 void precond_block_diag_2_amg(REAL *r,
-                          REAL *z,
-                          void *data)
+                              REAL *z,
+                              void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N = N0 + N1;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, z0, z1;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-
-    r0.val = r; r1.val = &(r[N0]);
-    z0.val = z; z1.val = &(z[N0]);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 2, BLOCK_DIAG, SOLVE_AMG, 0.0);
 }
 
 /***********************************************************************************************/
@@ -1610,56 +1647,10 @@ void precond_block_diag_2_amg(REAL *r,
  * \date   08/08/2018
  */
 void precond_block_diag_2_amg_krylov(REAL *r,
-                          REAL *z,
-                          void *data)
+                                     REAL *z,
+                                     void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N = N0 + N1;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, z0, z1;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-
-    r0.val = r; r1.val = &(r[N0]);
-    z0.val = z; z1.val = &(z[N0]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-2, 100, 100, 1, 1);
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-2, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 2, BLOCK_DIAG, SOLVE_AMG_FGMRES, 1e-2);
 }
 
 
@@ -1680,52 +1671,7 @@ void precond_block_lower_2(REAL *r,
                            REAL *z,
                            void *data)
 {
-  //#if WITH_SUITESPARSE
-
-  precond_block_data *precdata=(precond_block_data *)data;
-  block_dCSRmat *A = precdata->Abcsr;
-  dCSRmat *A_diag = precdata->A_diag;
-  void **LU_diag = precdata->LU_diag;
-
-  dvector *tempr = &(precdata->r);
-
-  const INT N0 = A_diag[0].row;
-  const INT N1 = A_diag[1].row;
-  const INT N = N0 + N1;
-
-  // back up r, setup z;
-  array_cp(N, r, tempr->val);
-  array_set(N, z, 0.0);
-
-  // prepare
-  dvector r0, r1, z0, z1;
-
-  r0.row = N0; z0.row = N0;
-  r1.row = N1; z1.row = N1;
-
-  r0.val = r; r1.val = &(r[N0]);
-  z0.val = z; z1.val = &(z[N0]);
-
-  // Preconditioning A00 block
-  //#if  WITH_UMFPACK
-  /* use UMFPACK direct solver */
-  hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-  //#endif
-
-  // r1 = r1 - A2*z0
-  dcsr_aAxpy(-1.0, A->blocks[2], z0.val, r1.val);
-
-  // Preconditioning A11 block
-  //#if  WITH_UMFPACK
-  /* use UMFPACK direct solver */
-  hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-  //#endif
-
-  // restore r
-  array_cp(N, tempr->val, r);
-
-  //#endif
-
+    precond_block_apply(r, z, data, 2, BLOCK_LOWER, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -1742,55 +1688,10 @@ void precond_block_lower_2(REAL *r,
  * \date   08/08/2018
  */
 void precond_block_lower_2_amg(REAL *r,
-                          REAL *z,
-                          void *data)
+                               REAL *z,
+                               void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N = N0 + N1;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, z0, z1;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-
-    r0.val = r; r1.val = &(r[N0]);
-    z0.val = z; z1.val = &(z[N0]);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // r1 = r1 - A2*z0
-    if (A->blocks[2] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[2], z0.val, r1.val);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 2, BLOCK_LOWER, SOLVE_AMG, 0.0);
 }
 
 
@@ -1808,62 +1709,10 @@ void precond_block_lower_2_amg(REAL *r,
  * \date   08/08/2018
  */
 void precond_block_lower_2_amg_krylov(REAL *r,
-                          REAL *z,
-                          void *data)
+                                      REAL *z,
+                                      void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    //const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, z0, z1;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-
-    r0.val = r; r1.val = &(r[N0]);
-    z0.val = z; z1.val = &(z[N0]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-2, 100, 100, 1, 1);
-
-    // r1 = r1 - A2*z0
-    if (A->blocks[2] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[2], z0.val, r1.val);
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-2, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 2, BLOCK_LOWER, SOLVE_AMG_FGMRES, 1e-2);
 }
 
 /***********************************************************************************************/
@@ -1883,52 +1732,7 @@ void precond_block_upper_2(REAL *r,
                            REAL *z,
                            void *data)
 {
-  //#if WITH_SUITESPARSE
-
-  precond_block_data *precdata=(precond_block_data *)data;
-  block_dCSRmat *A = precdata->Abcsr;
-  dCSRmat *A_diag = precdata->A_diag;
-  void **LU_diag = precdata->LU_diag;
-
-  dvector *tempr = &(precdata->r);
-
-  const INT N0 = A_diag[0].row;
-  const INT N1 = A_diag[1].row;
-  const INT N = N0 + N1;
-
-  // back up r, setup z;
-  array_cp(N, r, tempr->val);
-  array_set(N, z, 0.0);
-
-  // prepare
-  dvector r0, r1, z0, z1;
-
-  r0.row = N0; z0.row = N0;
-  r1.row = N1; z1.row = N1;
-
-  r0.val = r; r1.val = &(r[N0]);
-  z0.val = z; z1.val = &(z[N0]);
-
-  // Preconditioning A11 block
-  //#if  WITH_UMFPACK
-  /* use UMFPACK direct solver */
-  hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-  //#endif
-
-  // r0 = r0 - A1*z1
-  dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-
-  // Preconditioning A00 block
-  //#if  WITH_UMFPACK
-  /* use UMFPACK direct solver */
-  hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-  //#endif
-
-  // restore r
-  array_cp(N, tempr->val, r);
-
-  //#endif
-
+    precond_block_apply(r, z, data, 2, BLOCK_UPPER, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -1945,55 +1749,10 @@ void precond_block_upper_2(REAL *r,
  * \date   08/08/2018
  */
 void precond_block_upper_2_amg(REAL *r,
-                          REAL *z,
-                          void *data)
+                               REAL *z,
+                               void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N = N0 + N1;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, z0, z1;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-
-    r0.val = r; r1.val = &(r[N0]);
-    z0.val = z; z1.val = &(z[N0]);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // r0 = r0 - A1*z1
-    if (A->blocks[1] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 2, BLOCK_UPPER, SOLVE_AMG, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2010,61 +1769,10 @@ void precond_block_upper_2_amg(REAL *r,
  * \date   08/08/2018
  */
 void precond_block_upper_2_amg_krylov(REAL *r,
-                          REAL *z,
-                          void *data)
+                                      REAL *z,
+                                      void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N = N0 + N1;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, z0, z1;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-
-    r0.val = r; r1.val = &(r[N0]);
-    z0.val = z; z1.val = &(z[N0]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r0 = r0 - A1*z1
-    if (A->blocks[1] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-3, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 2, BLOCK_UPPER, SOLVE_AMG_FGMRES, 1e-3);
 }
 
 /***********************************************************************************************/
@@ -2084,47 +1792,7 @@ void precond_block_diag_3(REAL *r,
                           REAL *z,
                           void *data)
 {
-  //#if WITH_SUITESPARSE
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    void **LU_diag = precdata->LU_diag;
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    // Preconditioning A00 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-
-    // Preconditioning A11 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-
-    // Preconditioning A22 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[2], &r2, &z2, LU_diag[2], 0);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
-    //#endif
+    precond_block_apply(r, z, data, 3, BLOCK_DIAG, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2141,59 +1809,10 @@ void precond_block_diag_3(REAL *r,
  * \date   05/16/2018
  */
 void precond_block_diag_3_amg(REAL *r,
-                          REAL *z,
-                          void *data)
+                              REAL *z,
+                              void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // Preconditioning A22 block
-    mgl[2]->b.row=N2; array_cp(N2, r2.val, mgl[2]->b.val); // residual is an input
-    mgl[2]->x.row=N2; dvec_set(N2, &mgl[2]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[2], amgparam);
-    array_cp(N2, mgl[2]->x.val, z2.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 3, BLOCK_DIAG, SOLVE_AMG, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2210,66 +1829,10 @@ void precond_block_diag_3_amg(REAL *r,
  * \date   05/16/2018
  */
 void precond_block_diag_3_amg_krylov(REAL *r,
-                          REAL *z,
-                          void *data)
+                                     REAL *z,
+                                     void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A22 block
-    pcdata.max_levels = mgl[2][0].num_levels;
-    pcdata.mgl_data = mgl[2];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[2][0].A, &r2, &z2, &pc, 1e-3, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 3, BLOCK_DIAG, SOLVE_AMG_FGMRES, 1e-3);
 }
 
 
@@ -2290,61 +1853,7 @@ void precond_block_lower_3(REAL *r,
                            REAL *z,
                            void *data)
 {
-  //#if WITH_SUITESPARSE
-
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    void **LU_diag = precdata->LU_diag;
-
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    // Preconditioning A00 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-
-    // r1 = r1 - A3*z0
-    if (A->blocks[3] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[3], z0.val, r1.val);
-
-    // Preconditioning A11 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-
-    // r2 = r2 - A6*z0 - A7*z1
-    if (A->blocks[6] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[6], z0.val, r2.val);
-    if (A->blocks[7] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[7], z1.val, r2.val);
-
-    // Preconditioning A22 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[2], &r2, &z2, LU_diag[2], 0);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
-    //#endif
-
+    precond_block_apply(r, z, data, 3, BLOCK_LOWER, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2361,70 +1870,10 @@ void precond_block_lower_3(REAL *r,
  * \date   05/16/2018
  */
 void precond_block_lower_3_amg(REAL *r,
-                          REAL *z,
-                          void *data)
+                               REAL *z,
+                               void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // r1 = r1 - A3*z0
-    if (A->blocks[3] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[3], z0.val, r1.val);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // r2 = r2 - A6*z0 - A7*z1
-    if (A->blocks[6] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[6], z0.val, r2.val);
-    if (A->blocks[7] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[7], z1.val, r2.val);
-
-    // Preconditioning A22 block
-    mgl[2]->b.row=N2; array_cp(N2, r2.val, mgl[2]->b.val); // residual is an input
-    mgl[2]->x.row=N2; dvec_set(N2, &mgl[2]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[2], amgparam);
-    array_cp(N2, mgl[2]->x.val, z2.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 3, BLOCK_LOWER, SOLVE_AMG, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2441,77 +1890,10 @@ void precond_block_lower_3_amg(REAL *r,
  * \date   05/16/2018
  */
 void precond_block_lower_3_amg_krylov(REAL *r,
-                          REAL *z,
-                          void *data)
+                                      REAL *z,
+                                      void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r1 = r1 - A3*z0
-    if (A->blocks[3] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[3], z0.val, r1.val);
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r2 = r2 - A6*z0 - A7*z1
-    if (A->blocks[6] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[6], z0.val, r2.val);
-    if (A->blocks[7] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[7], z1.val, r2.val);
-
-    // Preconditioning A22 block
-    pcdata.max_levels = mgl[2][0].num_levels;
-    pcdata.mgl_data = mgl[2];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[2][0].A, &r2, &z2, &pc, 1e-3, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 3, BLOCK_LOWER, SOLVE_AMG_FGMRES, 1e-3);
 }
 
 
@@ -2532,61 +1914,7 @@ void precond_block_upper_3(REAL *r,
                            REAL *z,
                            void *data)
 {
-  //#if WITH_SUITESPARSE
-
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    void **LU_diag = precdata->LU_diag;
-
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    // Preconditioning A22 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[2], &r2, &z2, LU_diag[2], 0);
-
-    // r1 = r1 - A5*z2
-    if (A->blocks[5] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[5], z2.val, r1.val);
-
-    // Preconditioning A11 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-
-    // r0 = r0 - A1*z1 - A2*z2
-    if (A->blocks[1] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-    if (A->blocks[2] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[2], z2.val, r0.val);
-
-    // Preconditioning A00 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
-    //#endif
-
+    precond_block_apply(r, z, data, 3, BLOCK_UPPER, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2603,70 +1931,10 @@ void precond_block_upper_3(REAL *r,
  * \date   05/16/2018
  */
 void precond_block_upper_3_amg(REAL *r,
-                          REAL *z,
-                          void *data)
+                               REAL *z,
+                               void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    // Preconditioning A22 block
-    mgl[2]->b.row=N2; array_cp(N2, r2.val, mgl[2]->b.val); // residual is an input
-    mgl[2]->x.row=N2; dvec_set(N2, &mgl[2]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[2], amgparam);
-    array_cp(N2, mgl[2]->x.val, z2.val);
-
-    // r1 = r1 - A5*z2
-    if (A->blocks[5] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[5], z2.val, r1.val);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // r0 = r0 - A1*z1 - A2*z2
-    if (A->blocks[1] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-    if (A->blocks[2] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[2], z2.val, r0.val);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 3, BLOCK_UPPER, SOLVE_AMG, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2683,77 +1951,10 @@ void precond_block_upper_3_amg(REAL *r,
  * \date   05/16/2018
  */
 void precond_block_upper_3_amg_krylov(REAL *r,
-                          REAL *z,
-                          void *data)
+                                      REAL *z,
+                                      void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N = N0 + N1 + N2;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, z0, z1, z2;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A22 block
-    pcdata.max_levels = mgl[2][0].num_levels;
-    pcdata.mgl_data = mgl[2];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[2][0].A, &r2, &z2, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r1 = r1 - A5*z2
-    if (A->blocks[5] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[5], z2.val, r1.val);
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r0 = r0 - A1*z1 - A2*z2
-    if (A->blocks[1] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-    if (A->blocks[2] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[2], z2.val, r0.val);
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-3, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 3, BLOCK_UPPER, SOLVE_AMG_FGMRES, 1e-3);
 }
 
 /***********************************************************************************************/
@@ -2773,59 +1974,7 @@ void precond_block_diag_4(REAL *r,
                           REAL *z,
                           void *data)
 {
-  //#if WITH_SUITESPARSE
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    void **LU_diag = precdata->LU_diag;
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    // Preconditioning A00 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-
-    // Preconditioning A11 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-
-    // Preconditioning A22 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[2], &r2, &z2, LU_diag[2], 0);
-
-    // Preconditioning A33 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[3], &r3, &z3, LU_diag[3], 0);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
-    //#endif
+    precond_block_apply(r, z, data, 4, BLOCK_DIAG, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2845,71 +1994,7 @@ void precond_block_diag_4_amg(REAL *r,
                               REAL *z,
                               void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // Preconditioning A22 block
-    mgl[2]->b.row=N2; array_cp(N2, r2.val, mgl[2]->b.val); // residual is an input
-    mgl[2]->x.row=N2; dvec_set(N2, &mgl[2]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[2], amgparam);
-    array_cp(N2, mgl[2]->x.val, z2.val);
-
-    // Preconditioning A33 block
-    mgl[3]->b.row=N3; array_cp(N3, r3.val, mgl[3]->b.val); // residual is an input
-    mgl[3]->x.row=N3; dvec_set(N3, &mgl[3]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[3], amgparam);
-    array_cp(N3, mgl[3]->x.val, z3.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 4, BLOCK_DIAG, SOLVE_AMG, 0.0);
 }
 
 /***********************************************************************************************/
@@ -2929,82 +2014,7 @@ void precond_block_diag_4_amg_krylov(REAL *r,
                                      REAL *z,
                                      void *data)
 {
-  //#if WITH_SUITESPARSE
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    //    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A22 block
-    pcdata.max_levels = mgl[2][0].num_levels;
-    pcdata.mgl_data = mgl[2];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[2][0].A, &r2, &z2, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A33 block
-    pcdata.max_levels = mgl[3][0].num_levels;
-    pcdata.mgl_data = mgl[3];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[3][0].A, &r3, &z3, &pc, 1e-3, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
-    //#endif
+    precond_block_apply(r, z, data, 4, BLOCK_DIAG, SOLVE_AMG_FGMRES, 1e-3);
 }
 
 /***********************************************************************************************/
@@ -3029,81 +2039,7 @@ void precond_block_lower_4(REAL *r,
                            REAL *z,
                            void *data)
 {
-  //#if WITH_SUITESPARSE
-
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    void **LU_diag = precdata->LU_diag;
-
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    // Preconditioning A00 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-
-    // r1 = r1 - A4*z0
-    if (A->blocks[4] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[4], z0.val, r1.val);
-
-    // Preconditioning A11 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-
-    // r2 = r2 - A8*z0 - A9*z1
-    if (A->blocks[8] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[8], z0.val, r2.val);
-    if (A->blocks[9] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[9], z1.val, r2.val);
-
-    // Preconditioning A22 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[2], &r2, &z2, LU_diag[2], 0);
-
-    // r3 = r3 - A12*z0 - A13*z1 - A14*z2
-    if (A->blocks[12] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[12], z0.val, r3.val);
-    if (A->blocks[13] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[13], z1.val, r3.val);
-    if (A->blocks[14] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[14], z2.val, r3.val);
-
-    // Preconditioning A33 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[3], &r3, &z3, LU_diag[3], 0);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
-    //#endif
-
+    precond_block_apply(r, z, data, 4, BLOCK_LOWER, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -3128,91 +2064,7 @@ void precond_block_lower_4_amg(REAL *r,
                                REAL *z,
                                void *data)
 {
-
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // r1 = r1 - A4*z0
-    if (A->blocks[4] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[4], z0.val, r1.val);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // r2 = r2 - A8*z0 - A9*z1
-    if (A->blocks[8] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[8], z0.val, r2.val);
-    if (A->blocks[9] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[9], z1.val, r2.val);
-
-    // Preconditioning A22 block
-    mgl[2]->b.row=N2; array_cp(N2, r2.val, mgl[2]->b.val); // residual is an input
-    mgl[2]->x.row=N2; dvec_set(N2, &mgl[2]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[2], amgparam);
-    array_cp(N2, mgl[2]->x.val, z2.val);
-
-    // r3 = r3 - A12*z0 - A13*z1 - A14*z2
-    if (A->blocks[12] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[12], z0.val, r3.val);
-    if (A->blocks[13] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[13], z1.val, r3.val);
-    if (A->blocks[14] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[14], z2.val, r3.val);
-
-    // Preconditioning A33 block
-    mgl[3]->b.row=N3; array_cp(N3, r3.val, mgl[3]->b.val); // residual is an input
-    mgl[3]->x.row=N3; dvec_set(N3, &mgl[3]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[3], amgparam);
-    array_cp(N3, mgl[3]->x.val, z3.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 4, BLOCK_LOWER, SOLVE_AMG, 0.0);
 }
 
 /***********************************************************************************************/
@@ -3237,100 +2089,7 @@ void precond_block_lower_4_amg_krylov(REAL *r,
                                       REAL *z,
                                       void *data)
 {
-
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    //    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r1 = r1 - A4*z0
-    if (A->blocks[4] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[4], z0.val, r1.val);
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r2 = r2 - A8*z0 - A9*z1
-    if (A->blocks[8] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[8], z0.val, r2.val);
-    if (A->blocks[9] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[9], z1.val, r2.val);
-
-    // Preconditioning A22 block
-    pcdata.max_levels = mgl[2][0].num_levels;
-    pcdata.mgl_data = mgl[2];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[2][0].A, &r2, &z2, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r3 = r3 - A12*z0 - A13*z1 - A14*z2
-    if (A->blocks[12] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[12], z0.val, r3.val);
-    if (A->blocks[13] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[13], z1.val, r3.val);
-    if (A->blocks[14] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[14], z2.val, r3.val);
-
-    // Preconditioning A33 block
-    pcdata.max_levels = mgl[3][0].num_levels;
-    pcdata.mgl_data = mgl[3];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[3][0].A, &r3, &z3, &pc, 1e-3, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 4, BLOCK_LOWER, SOLVE_AMG_FGMRES, 1e-3);
 }
 
 /***********************************************************************************************/
@@ -3355,81 +2114,7 @@ void precond_block_upper_4(REAL *r,
                            REAL *z,
                            void *data)
 {
-  //#if WITH_SUITESPARSE
-
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-    void **LU_diag = precdata->LU_diag;
-
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    // Preconditioning A33 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[3], &r3, &z3, LU_diag[3], 0);
-
-    // r2 = r2 - A11*z3
-    if (A->blocks[11] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[11], z3.val, r2.val);
-
-    // Preconditioning A22 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[2], &r2, &z2, LU_diag[2], 0);
-
-    // r1 = r1 - A6*z2 - A7*z3
-    if (A->blocks[6] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[6], z2.val, r1.val);
-    if (A->blocks[7] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[7], z3.val, r1.val);
-
-    // Preconditioning A11 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[1], &r1, &z1, LU_diag[1], 0);
-
-    // r0 = r0 - A1*z1 - A2*z2 - A3*z3
-    if (A->blocks[1] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-    if (A->blocks[2] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[2], z2.val, r0.val);
-    if (A->blocks[3] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[3], z3.val, r0.val);
-
-    // Preconditioning A00 block
-    /* use UMFPACK direct solver */
-    hazmath_solve(&A_diag[0], &r0, &z0, LU_diag[0], 0);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
-    //#endif
-
+    precond_block_apply(r, z, data, 4, BLOCK_UPPER, SOLVE_DIRECT, 0.0);
 }
 
 /***********************************************************************************************/
@@ -3454,92 +2139,7 @@ void precond_block_upper_4_amg(REAL *r,
                                REAL *z,
                                void *data)
 {
-
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    // Preconditioning A33 block
-    mgl[3]->b.row=N3; array_cp(N3, r3.val, mgl[3]->b.val); // residual is an input
-    mgl[3]->x.row=N3; dvec_set(N3, &mgl[3]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[3], amgparam);
-    array_cp(N3, mgl[3]->x.val, z3.val);
-
-    // r2 = r2 - A11*z3
-    if (A->blocks[11] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[11], z3.val, r2.val);
-
-    // Preconditioning A22 block
-    mgl[2]->b.row=N2; array_cp(N2, r2.val, mgl[2]->b.val); // residual is an input
-    mgl[2]->x.row=N2; dvec_set(N2, &mgl[2]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[2], amgparam);
-    array_cp(N2, mgl[2]->x.val, z2.val);
-
-    // r1 = r1 - A6*z2 - A7*z3
-    if (A->blocks[6] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[6], z2.val, r1.val);
-    if (A->blocks[7] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[7], z3.val, r1.val);
-
-    // Preconditioning A11 block
-    mgl[1]->b.row=N1; array_cp(N1, r1.val, mgl[1]->b.val); // residual is an input
-    mgl[1]->x.row=N1; dvec_set(N1, &mgl[1]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[1], amgparam);
-    array_cp(N1, mgl[1]->x.val, z1.val);
-
-    // r0 = r0 - A1*z1 - A2*z2 - A3*z3
-    if (A->blocks[1] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-    if (A->blocks[2] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[2], z2.val, r0.val);
-    if (A->blocks[3] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[3], z3.val, r0.val);
-
-    // Preconditioning A00 block
-    mgl[0]->b.row=N0; array_cp(N0, r0.val, mgl[0]->b.val); // residual is an input
-    mgl[0]->x.row=N0; dvec_set(N0, &mgl[0]->x, 0.0);
-
-    for(i=0;i<amgparam->maxit;++i) mgcycle(mgl[0], amgparam);
-    array_cp(N0, mgl[0]->x.val, z0.val);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 4, BLOCK_UPPER, SOLVE_AMG, 0.0);
 }
 
 /***********************************************************************************************/
@@ -3564,101 +2164,7 @@ void precond_block_upper_4_amg_krylov(REAL *r,
                                       REAL *z,
                                       void *data)
 {
-
-    precond_block_data *precdata=(precond_block_data *)data;
-    block_dCSRmat *A = precdata->Abcsr;
-    dCSRmat *A_diag = precdata->A_diag;
-
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N = N0 + N1 + N2 + N3;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    //    INT i;
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, r3, z0, z1, z2, z3;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-
-    r0.val = r;
-    r1.val = &(r[N0]);
-    r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]);
-    z0.val = z;
-    z1.val = &(z[N0]);
-    z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A33 block
-    pcdata.max_levels = mgl[3][0].num_levels;
-    pcdata.mgl_data = mgl[3];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[3][0].A, &r3, &z3, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r2 = r2 - A11*z3
-    if (A->blocks[11] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[11], z3.val, r2.val);
-
-    // Preconditioning A22 block
-    pcdata.max_levels = mgl[2][0].num_levels;
-    pcdata.mgl_data = mgl[2];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[2][0].A, &r2, &z2, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r1 = r1 - A6*z2 - A7*z3
-    if (A->blocks[6] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[6], z2.val, r1.val);
-    if (A->blocks[7] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[7], z3.val, r1.val);
-
-    // Preconditioning A11 block
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-3, 100, 100, 1, 1);
-
-    // r0 = r0 - A1*z1 - A2*z2 - A3*z3
-    if (A->blocks[1] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
-    if (A->blocks[2] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[2], z2.val, r0.val);
-    if (A->blocks[3] != NULL)
-        dcsr_aAxpy(-1.0, A->blocks[3], z3.val, r0.val);
-
-    // Preconditioning A00 block
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-3, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 4, BLOCK_UPPER, SOLVE_AMG_FGMRES, 1e-3);
 }
 
 /***********************************************************************************************/
@@ -3675,93 +2181,10 @@ void precond_block_upper_4_amg_krylov(REAL *r,
  * \date   06/19/2020
  */
 void precond_block_diag_5_amg_krylov(REAL *r,
-                          REAL *z,
-                          void *data)
+                                     REAL *z,
+                                     void *data)
 {
-    precond_block_data *precdata=(precond_block_data *)data;
-    dCSRmat *A_diag = precdata->A_diag;
-    dvector *tempr = &(precdata->r);
-
-    const INT N0 = A_diag[0].row;
-    const INT N1 = A_diag[1].row;
-    const INT N2 = A_diag[2].row;
-    const INT N3 = A_diag[3].row;
-    const INT N4 = A_diag[4].row;
-    const INT N = N0 + N1 + N2 + N3 + N4;
-
-    // back up r, setup z;
-    array_cp(N, r, tempr->val);
-    array_set(N, z, 0.0);
-
-    // prepare
-    AMG_param *amgparam = precdata->amgparam;
-    AMG_data **mgl = precdata->mgl;
-    dvector r0, r1, r2, r3, r4, z0, z1, z2, z3, z4;
-
-    r0.row = N0; z0.row = N0;
-    r1.row = N1; z1.row = N1;
-    r2.row = N2; z2.row = N2;
-    r3.row = N3; z3.row = N3;
-    r4.row = N4; z4.row = N4;
-
-    r0.val = r; r1.val = &(r[N0]); r2.val = &(r[N0+N1]);
-    r3.val = &(r[N0+N1+N2]); r4.val = &(r[N0+N1+N2+N3]);
-    z0.val = z; z1.val = &(z[N0]); z2.val = &(z[N0+N1]);
-    z3.val = &(z[N0+N1+N2]); z4.val = &(z[N0+N1+N2+N3]);
-
-    precond_data pcdata = {0};
-    param_amg_to_prec_shared(&pcdata,amgparam);
-    precond pc;
-    pc.fct = precond_amg;
-
-    // Preconditioning A00 block
-    //printf("block 0\n");
-    pcdata.max_levels = mgl[0][0].num_levels;
-    pcdata.mgl_data = mgl[0];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A11 block
-    //printf("block 1\n");
-    pcdata.max_levels = mgl[1][0].num_levels;
-    pcdata.mgl_data = mgl[1];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A22 block
-    //printf("block 2\n");
-    pcdata.max_levels = mgl[2][0].num_levels;
-    pcdata.mgl_data = mgl[2];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[2][0].A, &r2, &z2, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A33 block
-    //printf("block 3\n");
-    pcdata.max_levels = mgl[3][0].num_levels;
-    pcdata.mgl_data = mgl[3];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[3][0].A, &r3, &z3, &pc, 1e-3, 100, 100, 1, 1);
-
-    // Preconditioning A44 block
-    //printf("block 4\n");
-    pcdata.max_levels = mgl[4][0].num_levels;
-    pcdata.mgl_data = mgl[4];
-
-    pc.data = &pcdata;
-
-    dcsr_pvfgmres(&mgl[4][0].A, &r4, &z4, &pc, 1e-3, 100, 100, 1, 1);
-
-    // restore r
-    array_cp(N, tempr->val, r);
-
+    precond_block_apply(r, z, data, 5, BLOCK_DIAG, SOLVE_AMG_FGMRES, 1e-3);
 }
 
 
@@ -4237,15 +2660,7 @@ void precond_block_diag_mixed_darcy_krylov(REAL *r,
   //#endif
 
   // Preconditioning A00 block (flux)
-  precond_data pcdata_p = {0};
-  param_amg_to_prec_shared(&pcdata_p,amgparam);
-  pcdata_p.max_levels = mgl[0][0].num_levels;
-  pcdata_p.mgl_data = mgl[0];
-
-  precond pc_p; pc_p.data = &pcdata_p;
-  pc_p.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc_p, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[0], amgparam, &r0, &z0, 1e-3);
 
 
   // Preconditioning A11 block
@@ -4305,15 +2720,7 @@ void precond_block_lower_mixed_darcy_krylov(REAL *r,
   //#endif
 
   // Preconditioning A00 block (flux)
-  precond_data pcdata_p = {0};
-  param_amg_to_prec_shared(&pcdata_p,amgparam);
-  pcdata_p.max_levels = mgl[0][0].num_levels;
-  pcdata_p.mgl_data = mgl[0];
-
-  precond pc_p; pc_p.data = &pcdata_p;
-  pc_p.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc_p, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[0], amgparam, &r0, &z0, 1e-3);
 
   // r1 = r1 - A2*z0
   dcsr_aAxpy(-1.0, A->blocks[2], z0.val, r1.val);
@@ -4384,15 +2791,7 @@ void precond_block_upper_mixed_darcy_krylov(REAL *r,
   dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
 
   // Preconditioning A00 block (flux)
-  precond_data pcdata_p = {0};
-  param_amg_to_prec_shared(&pcdata_p,amgparam);
-  pcdata_p.max_levels = mgl[0][0].num_levels;
-  pcdata_p.mgl_data = mgl[0];
-
-  precond pc_p; pc_p.data = &pcdata_p;
-  pc_p.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc_p, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[0], amgparam, &r0, &z0, 1e-3);
 
 
   // restore r
@@ -5155,26 +3554,10 @@ void precond_block_diag_mixed_darcy_lap_krylov(REAL *r,
   //#endif
 
   // Preconditioning A00 block (flux)
-  precond_data pcdata_p = {0};
-  param_amg_to_prec_shared(&pcdata_p,amgparam);
-  pcdata_p.max_levels = mgl[0][0].num_levels;
-  pcdata_p.mgl_data = mgl[0];
-
-  precond pc_p; pc_p.data = &pcdata_p;
-  pc_p.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc_p, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[0], amgparam, &r0, &z0, 1e-3);
 
   // Preconditioning A11 block (head)
-  precond_data pcdata_h = {0};
-  param_amg_to_prec_shared(&pcdata_h,amgparam);
-  pcdata_h.max_levels = mgl[1][0].num_levels;
-  pcdata_h.mgl_data = mgl[1];
-
-  precond pc_h; pc_h.data = &pcdata_h;
-  pc_h.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc_h, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[1], amgparam, &r1, &z1, 1e-3);
 
   // restore r
   array_cp(N, tempr->val, r);
@@ -5227,29 +3610,13 @@ void precond_block_lower_mixed_darcy_lap_krylov(REAL *r,
   //#endif
 
   // Preconditioning A00 block (flux)
-  precond_data pcdata_p = {0};
-  param_amg_to_prec_shared(&pcdata_p,amgparam);
-  pcdata_p.max_levels = mgl[0][0].num_levels;
-  pcdata_p.mgl_data = mgl[0];
-
-  precond pc_p; pc_p.data = &pcdata_p;
-  pc_p.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc_p, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[0], amgparam, &r0, &z0, 1e-3);
 
   // r1 = r1 - A2*z0
   dcsr_aAxpy(-1.0, A->blocks[2], z0.val, r1.val);
 
   // Preconditioning A11 block (head)
-  precond_data pcdata_h = {0};
-  param_amg_to_prec_shared(&pcdata_h,amgparam);
-  pcdata_h.max_levels = mgl[1][0].num_levels;
-  pcdata_h.mgl_data = mgl[1];
-
-  precond pc_h; pc_h.data = &pcdata_h;
-  pc_h.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc_h, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[1], amgparam, &r1, &z1, 1e-3);
 
   // restore r
   array_cp(N, tempr->val, r);
@@ -5302,29 +3669,13 @@ void precond_block_upper_mixed_darcy_lap_krylov(REAL *r,
   //#endif
 
   // Preconditioning A11 block (head)
-  precond_data pcdata_h = {0};
-  param_amg_to_prec_shared(&pcdata_h,amgparam);
-  pcdata_h.max_levels = mgl[1][0].num_levels;
-  pcdata_h.mgl_data = mgl[1];
-
-  precond pc_h; pc_h.data = &pcdata_h;
-  pc_h.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc_h, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[1], amgparam, &r1, &z1, 1e-3);
 
   // r0 = r0 - A1*z1
   dcsr_aAxpy(-1.0, A->blocks[1], z1.val, r0.val);
 
   // Preconditioning A00 block (flux)
-  precond_data pcdata_p = {0};
-  param_amg_to_prec_shared(&pcdata_p,amgparam);
-  pcdata_p.max_levels = mgl[0][0].num_levels;
-  pcdata_p.mgl_data = mgl[0];
-
-  precond pc_p; pc_p.data = &pcdata_p;
-  pc_p.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc_p, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[0], amgparam, &r0, &z0, 1e-3);
 
 
   // restore r
@@ -5378,29 +3729,13 @@ void precond_block_ilu_mixed_darcy_lap_krylov(REAL *r,
   //#endif
 
   // Preconditioning A00 block (flux)
-  precond_data pcdata_p = {0};
-  param_amg_to_prec_shared(&pcdata_p,amgparam);
-  pcdata_p.max_levels = mgl[0][0].num_levels;
-  pcdata_p.mgl_data = mgl[0];
-
-  precond pc_p; pc_p.data = &pcdata_p;
-  pc_p.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc_p, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[0], amgparam, &r0, &z0, 1e-3);
 
   // r1 = r1 - A2*z0
   dcsr_aAxpy(-1.0, A->blocks[2], z0.val, r1.val);
 
   // Preconditioning A11 block (head)
-  precond_data pcdata_h = {0};
-  param_amg_to_prec_shared(&pcdata_h,amgparam);
-  pcdata_h.max_levels = mgl[1][0].num_levels;
-  pcdata_h.mgl_data = mgl[1];
-
-  precond pc_h; pc_h.data = &pcdata_h;
-  pc_h.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc_h, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[1], amgparam, &r1, &z1, 1e-3);
 
   // z1 = -z1
   dvec_ax(-1.0, &z1);
@@ -5411,7 +3746,7 @@ void precond_block_ilu_mixed_darcy_lap_krylov(REAL *r,
 
   // Preconditioning A00 block again
   array_set(N0, z0.val, 0.0);
-  dcsr_pvfgmres(&mgl[0][0].A, &r0, &z0, &pc_p, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[0], amgparam, &r0, &z0, 1e-3);
 
   // restore r
   array_cp(N, tempr->val, r);
@@ -5474,15 +3809,7 @@ void precond_block_ilu_mixed_darcy_graph_lap_krylov(REAL *r,
   dcsr_aAxpy(-1.0, A->blocks[2], z0.val, r1.val);
 
   // Preconditioning A11 block (head)
-  precond_data pcdata_h = {0};
-  param_amg_to_prec_shared(&pcdata_h,amgparam);
-  pcdata_h.max_levels = mgl[1][0].num_levels;
-  pcdata_h.mgl_data = mgl[1];
-
-  precond pc_h; pc_h.data = &pcdata_h;
-  pc_h.fct = precond_amg;
-
-  dcsr_pvfgmres(&mgl[1][0].A, &r1, &z1, &pc_h, 1e-3, 100, 100, 1, 1);
+  amg_fgmres(mgl[1], amgparam, &r1, &z1, 1e-3);
 
   // z1 = -z1
   dvec_ax(-1.0, &z1);
