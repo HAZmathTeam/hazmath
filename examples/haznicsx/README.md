@@ -9,8 +9,7 @@ Use the Python that has dolfinx and petsc4py (for the Debian/Ubuntu packages,
 
 ### Installing haznicsx
 From the root of the HAZmath repository (where `pyproject.toml` is), with
-SuiteSparse (UMFPACK coarse solver, `coarse_solver = 32`) and LAPACK (needed by
-the RA preconditioner):
+SuiteSparse (UMFPACK coarse solver, `coarse_solver = 32`) and LAPACK:
 ```
 python3 -m pip install --user . -C cmake.define.USE_SUITESPARSE=ON -C cmake.define.USE_LAPACK=ON
 ```
@@ -18,6 +17,10 @@ On a system Python that is marked externally managed, add
 `--break-system-packages`; use `--no-deps` to keep the installed numpy. This
 builds libhazmath and links it statically into the extension; nothing else is
 installed. See `python/README.md` for other ways to build it.
+
+LAPACK and SuiteSparse are optional: the tests, including those of the RA
+preconditioner, also run successfully with `USE_LAPACK=OFF` and
+`USE_SUITESPARSE=OFF`.
 
 Check with
 ```

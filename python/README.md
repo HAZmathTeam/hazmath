@@ -21,8 +21,9 @@ It provides:
   Nedelec or Raviart-Thomas space in DOLFINx.
 - `HazmathRA`: rational approximation preconditioner for fractional operators
   `alpha A^s + beta A^t` (in the inner product of a mass matrix `M`), with
-  one AMG-preconditioned solve per pole. It needs libhazmath built with
-  LAPACK (`-C cmake.define.USE_LAPACK=ON`, `haznicsx.HAS_LAPACK`).
+  one AMG-preconditioned solve per pole. It works with and without LAPACK:
+  building libhazmath with LAPACK (`-C cmake.define.USE_LAPACK=ON`,
+  `haznicsx.HAS_LAPACK`) is fine, but not needed.
 - `CSRMatrix`: a HAZmath sparse matrix, built from CSR arrays
   (`csr_from_arrays`), a SciPy sparse matrix (`csr_from_scipy`), an assembled
   sequential PETSc matrix (`csr_from_petsc`) or a DOLFINx matrix
