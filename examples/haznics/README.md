@@ -1,3 +1,42 @@
+# HAZniCS examples (SWIG module `haznics`, legacy FEniCS)
+
+### Quick start
+Use bash. Clone this branch, install what the examples need, and build:
+```
+git clone -b haznics-swigs https://github.com/HAZmathTeam/hazmath.git hazmath-swig
+cd hazmath-swig/examples/haznics
+sh install_haznics.sh
+source setup.rc
+python3 -c "import haznics; print(haznics.__file__)"
+```
+The last line should print `.../hazmath-swig/swig_files/haznics.py`. In every new
+terminal, run `source setup.rc` again.
+
+Run one example:
+```
+python3 poisson.py
+```
+or all 13 examples and tests, from `examples/haznics`:
+```
+for f in *.py tests/test_*.py; do
+  [ $f = ufl_compat.py ] && continue
+  (cd $(dirname $f) && python3 $(basename $f) > $(basename $f .py).log 2>&1) && echo "ok   $f" || echo "FAIL $f"
+done
+```
+This prints `ok` or `FAIL` for each one. The output of each script is in a `.log`
+file next to it, and the Stokes solutions (for ParaView) are in `results/`.
+
+The 3D-1D example calls the metric AMG in the C library; it does not use
+`haznics`:
+```
+cd ../xd_1d_models
+make
+python3 run_solver.py | grep Num_iter
+```
+It should converge in 7 iterations.
+
+The rest of this file has the details.
+
 ### Requirements
 - swig >= 4.0.0 (check [this](http://www.swig.org/download.html) for software download and [this](https://github.com/swig/swig/wiki/Getting-Started) for installing)
 - python >= 3.5 (with numpy >= 1.13.3)
