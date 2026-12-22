@@ -214,6 +214,7 @@ file(GLOB HAZMATH_C_SOURCES RELATIVE ${HAZMATH_SOURCE_DIR} CONFIGURE_DEPENDS
   ${HAZMATH_SOURCE_DIR}/src/nonlinear/*.c 
   ${HAZMATH_SOURCE_DIR}/src/utilities/*.c 
   ${HAZMATH_SOURCE_DIR}/src/eigen/*.c 
+  ${HAZMATH_SOURCE_DIR}/src/svd/haz_svd.c
   ${HAZMATH_SOURCE_DIR}/src/interfaces/*.c
   ${HAZMATH_SOURCE_DIR}/src/amg_classical/*.c
   ${HAZMATH_SOURCE_DIR}/src/graphs/*.c

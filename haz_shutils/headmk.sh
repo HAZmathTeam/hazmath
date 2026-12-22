@@ -14,6 +14,7 @@ for f in $1/src/assemble/*.c $1/src/fem/*.c \
     $1/src/timestepping/*.c $1/src/interfaces/*.c  \
     $1/src/amr/*.c $1/src/graphs/*.c \
     $1/src/eigen/*.c \
+    $1/src/svd/haz_svd.c \
     $1/src/approximation/*.c \
     $1/src/amg_classical/*.c ; do
     case "$f" in */__z*) ;; *) cat "$f" ;; esac

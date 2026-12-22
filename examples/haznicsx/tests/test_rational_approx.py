@@ -25,7 +25,7 @@ scaled eigenvalue, about pi^2 / (1.1 * 12/h^2), is below about 1e-4: for
 s = 0.5 it is 5e-4 at n = 255 and 0.1 at n = 511, and for (s, t) = (-0.2, 0.6)
 it is 1e-3 at n = 255 and O(1) at n = 511 (s = -0.5 stays at 1e-5).
 
-Needs libhazmath with LAPACK (haznicsx.HAS_LAPACK). Run from this directory:
+Run from this directory:
     python3 test_rational_approx.py
 """
 import numpy as np
@@ -48,8 +48,9 @@ def exact_apply(r, h, s, t, alpha, beta):
 
 
 if __name__ == "__main__":
-    if not haznicsx.HAS_LAPACK:
-        raise SystemExit("haznicsx.ra needs libhazmath built with LAPACK")
+    # ra does not need LAPACK now (svd_smallest) ---ltz
+    # if not haznicsx.HAS_LAPACK:
+    #     raise SystemExit("haznicsx.ra needs libhazmath built with LAPACK")
 
     n = 127
     h = 1.0 / (n + 1)

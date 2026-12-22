@@ -19,9 +19,10 @@ pytestmark = [
     pytest.mark.skipif(
         np.dtype(PETSc.ScalarType) != np.float64, reason="HAZmath needs real double precision"
     ),
-    pytest.mark.skipif(
-        not haznicsx.HAS_LAPACK, reason="the RA preconditioner needs libhazmath with LAPACK"
-    ),
+    # ra does not need LAPACK now (svd_smallest) ---ltz
+    # pytest.mark.skipif(
+    #     not haznicsx.HAS_LAPACK, reason="the RA preconditioner needs libhazmath with LAPACK"
+    # ),
 ]
 
 

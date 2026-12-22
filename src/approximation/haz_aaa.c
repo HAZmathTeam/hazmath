@@ -372,7 +372,7 @@ REAL get_rpzwf(INT numval,REAL16 *z, REAL16 *f,		\
 	x21d[krow*m+j]=(REAL )((f[k]-f[j])/(z[k]-z[j]));
       }
     }
-    INT info=svd_smallest(numval,m,x21d,&smin,wd);
+    INT info=svdgeneral(numval,m,x21d,&smin,wd);
     /////////    if(m>1) print_full_mat(m,1,wd,"wd");    
     if(info!=0){
       fprintf(stdout,"\n%% *** HAZMATH WARNING*** IN %s: SVD-INFO IS NOT ZERO; INFO=%lld;\n",__FUNCTION__,(long long )info);

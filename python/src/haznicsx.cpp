@@ -477,12 +477,13 @@ void check_ra(const CSRMatrix& A, const CSRMatrix& M, double s, double t,
     throw std::invalid_argument("scaling_m must be positive");
   if (!(ra_tol > 0))
     throw std::invalid_argument("ra_tol must be positive");
-  // without LAPACK the AAA fit fails; say why, before any setup
-  if (!HAZNICSX_WITH_LAPACK)
-  {
-    throw std::runtime_error(
-        "ra needs libhazmath built with LAPACK (USE_LAPACK=ON)");
-  }
+  // the AAA algorithm does not need LAPACK now (svd_smallest) ---ltz
+  // // without LAPACK the AAA fit fails; say why, before any setup
+  // if (!HAZNICSX_WITH_LAPACK)
+  // {
+  //   throw std::runtime_error(
+  //       "ra needs libhazmath built with LAPACK (USE_LAPACK=ON)");
+  // }
   check_mgcycle_param(param, "ra");
 }
 

@@ -459,19 +459,20 @@ def test_hx_div_arguments(poisson_2d):
         haznicsx.hx_div(A, random_csr(n, 8), random_csr(n, 6), param=param)
 
 
-needs_lapack = pytest.mark.skipif(
-    not haznicsx.HAS_LAPACK, reason="the RA preconditioner needs libhazmath with LAPACK"
-)
+# ra does not need LAPACK now (svd_smallest) ---ltz
+# needs_lapack = pytest.mark.skipif(
+#     not haznicsx.HAS_LAPACK, reason="the RA preconditioner needs libhazmath with LAPACK"
+# )
+#
+#
+# @pytest.mark.skipif(haznicsx.HAS_LAPACK, reason="libhazmath has LAPACK")
+# def test_ra_without_lapack(p1_1d):
+#     A, M = p1_1d(7)
+#     with pytest.raises(RuntimeError, match="LAPACK"):
+#         haznicsx.ra(haznicsx.csr_from_scipy(A), haznicsx.csr_from_scipy(M), 0.5, scaling_a=1.0)
 
 
-@pytest.mark.skipif(haznicsx.HAS_LAPACK, reason="libhazmath has LAPACK")
-def test_ra_without_lapack(p1_1d):
-    A, M = p1_1d(7)
-    with pytest.raises(RuntimeError, match="LAPACK"):
-        haznicsx.ra(haznicsx.csr_from_scipy(A), haznicsx.csr_from_scipy(M), 0.5, scaling_a=1.0)
-
-
-@needs_lapack
+# @needs_lapack ---ltz
 @pytest.mark.parametrize(
     "s, t, alpha, beta, rtol",
     [
@@ -501,7 +502,7 @@ def test_ra_inverse_of_fractional_operator(s, t, alpha, beta, rtol, p1_1d, preco
     assert np.linalg.norm(Z - exact) / np.linalg.norm(exact) < rtol
 
 
-@needs_lapack
+# @needs_lapack ---ltz
 def test_ra_apply(p1_1d):
     A, M = p1_1d(15)
     B = haznicsx.ra(haznicsx.csr_from_scipy(A), haznicsx.csr_from_scipy(M), -0.5, scaling_a=1e-3)
@@ -516,7 +517,7 @@ def test_ra_apply(p1_1d):
     np.testing.assert_allclose(r, z)
 
 
-@needs_lapack
+# @needs_lapack ---ltz
 @pytest.mark.parametrize(
     "kwargs, message",
     [
@@ -541,7 +542,7 @@ def test_ra_arguments(kwargs, message, p1_1d):
         haznicsx.ra(haznicsx.csr_from_scipy(A), haznicsx.csr_from_scipy(M), **kwargs)
 
 
-@needs_lapack
+# @needs_lapack ---ltz
 def test_ra_sizes(p1_1d):
     A, _ = p1_1d(7)
     with pytest.raises(ValueError, match="M must have 7 rows"):
@@ -550,7 +551,7 @@ def test_ra_sizes(p1_1d):
         )
 
 
-@needs_lapack
+# @needs_lapack ---ltz
 def test_ra_checked_before_scaling(p1_1d, monkeypatch: pytest.MonkeyPatch):
     """Invalid arguments are rejected before the eigenvalue solve for scaling_a."""
     A, M = p1_1d(7)
@@ -562,7 +563,7 @@ def test_ra_checked_before_scaling(p1_1d, monkeypatch: pytest.MonkeyPatch):
         haznicsx.ra(haznicsx.csr_from_scipy(A), haznicsx.csr_from_scipy(M), 1.5)
 
 
-@needs_lapack
+# @needs_lapack ---ltz
 @pytest.mark.parametrize("missing", ["petsc4py", "slepc4py"])
 def test_ra_default_scaling_needs_slepc(missing, monkeypatch: pytest.MonkeyPatch, p1_1d):
     A, M = p1_1d(7)

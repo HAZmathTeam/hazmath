@@ -287,8 +287,9 @@ def _check_ra_available(scaling_a: float | None) -> None:
         ImportError: If ``scaling_a`` is ``None`` and petsc4py or slepc4py
             cannot be imported.
     """
-    if not _hz.HAS_LAPACK:
-        raise RuntimeError("ra needs libhazmath built with LAPACK (USE_LAPACK=ON)")
+    # the AAA algorithm does not need LAPACK now (svd_smallest) ---ltz
+    # if not _hz.HAS_LAPACK:
+    #     raise RuntimeError("ra needs libhazmath built with LAPACK (USE_LAPACK=ON)")
     if scaling_a is None:
         _check_slepc()
 

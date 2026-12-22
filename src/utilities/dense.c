@@ -674,7 +674,8 @@ void ddense_qr(const INT m, const INT n, REAL *A, REAL *Q, REAL *R)
 /*
  * \fn INT ddense_svd(INT m,INT n, REAL *A, REAL *U, REAL *VT, REAL* S,INT computeUV)
  *
- * \brief SVD decomposition of A in Full Format using LAPACK: A=U*S*VT
+ * \brief SVD decomposition of A in Full Format: A=U*S*VT, with LAPACK, or
+ *        with svd_jacobi() if there is no LAPACK
  *
  * \param m     number of rows
  * \param n     number of columns
@@ -686,12 +687,12 @@ void ddense_qr(const INT m, const INT n, REAL *A, REAL *Q, REAL *R)
  * \return S    singular values (mxn diagonal)
  * \return      error message
  *
- * \note This calls LAPACK
+ * \note U and VT are stored by columns; A is destroyed
  */
 INT ddense_svd(INT m, INT n, REAL *A, REAL *U, REAL *VT, REAL* S,INT computeUV)
 {
-  INT info=-22;
 #if WITH_LAPACK
+  INT info=-22;
   // We assume we are entering with a row-major full Matrix
   // but will convert for FORTRAN
   INT lda = m;
@@ -725,8 +726,7 @@ INT ddense_svd(INT m, INT n, REAL *A, REAL *U, REAL *VT, REAL* S,INT computeUV)
   }
   return info;
 #else
-  error_extlib(252, __FUNCTION__, "LAPACK");
-  return info;
+  return svd_jacobi(m,n,A,U,VT,S,computeUV);
 #endif
 }
 
