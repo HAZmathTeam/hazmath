@@ -5,6 +5,8 @@
 # SPDX-License-Identifier:    MIT
 """Tests of the HX preconditioners with DOLFINx operators; PETSc is not needed."""
 
+import inspect
+
 import numpy as np
 import pytest
 import scipy.sparse.linalg as spla
@@ -173,8 +175,17 @@ def test_hx_multiplicative(kind, dim, n):
     # not symmetric, so GMRES instead of CG
     M = spla.LinearOperator(A.shape, matvec=apply)
     its = []
+    # the relative tolerance is called tol before SciPy 1.12
+    rtol = "rtol" if "rtol" in inspect.signature(spla.gmres).parameters else "tol"
     x, info = spla.gmres(
-        A, b, M=M, rtol=1e-8, restart=100, callback=its.append, callback_type="pr_norm"
+        A,
+        b,
+        M=M,
+        **{rtol: 1e-8},
+        atol=0.0,
+        restart=100,
+        callback=its.append,
+        callback_type="pr_norm",
     )
     assert info == 0
     assert len(its) < 60
