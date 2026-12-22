@@ -134,21 +134,28 @@ void ni_refine_mesh(nested_it* ni) {
 }
 /**********************************************************************/
 /*!
- * \fn void ni_update_sol(nested_it* ni,INT dim)
+ * \fn void next_update_sol(nested_it* ni, dvector* sol_old, dvector* sol_new,
+ *                           block_fespace* FE, scomplex* sc)
  *
  * \brief Updates solutions to the next level in the nested iteration process
  *
- * \param ni: nested iteration struct containing current mesh, simplicial complexes, and FE info
- * \param dim:  Dimension of problem
+ * \param ni:      nested iteration struct containing current mesh, simplicial complexes, and FE info
+ * \param sol_old: solution on the previous level
+ * \param sol_new: solution on the new level (allocated by the user)
+ * \param FE:      FE spaces on the new level
+ * \param sc:      simplicial complex
  *
- * \return ni: updates solution for next NI level
+ * \return sol_new: solution for next NI level
+ *
+ * \todo EMPTY FUNCTION: it must be fixed by jadler05
  *
  * \note This assumes mesh is updated and FE spaces, as these are problem-dependent, are updated by user
  *
  */
-void next_update_sol(nested_it* ni, INT dim) {
+void next_update_sol(nested_it* ni, dvector* sol_old, dvector* sol_new,
+                     block_fespace* FE, scomplex* sc) {
 
-  // Update solution
+  // Update solution: it must be fixed by jadler05
   return;
 }
 /**********************************************************************/

@@ -19,38 +19,159 @@
 /*---------------------------------*/
 /***********************************************************************************************/
 /**
- * \fn static void coarse_itsolver(dCSRmat *A, dvector *b, dvector *x,
- *                                 const REAL ctol, const SHORT prt_lvl)
+ * \fn static INT coarse_pcg_sgs(dCSRmat *A, dvector *b, dvector *x,
+ *                               const REAL ctol, const INT maxit, const REAL dmin)
  *
- * \brief Iterative on the coarset level
+ * \brief CG preconditioned with symmetric Gauss-Seidel, for the coarsest level
  *
+ * \param  A         pointer to matrix data (symmetric positive semidefinite)
+ * \param  b         pointer to rhs data
+ * \param  x         pointer to sol data (OUTPUT); the initial guess is 0
+ * \param  ctol      tolerance for ||r||/||b||
+ * \param  maxit     maximal number of iterations
+ * \param  dmin      rows with diagonal <= dmin are zero up to rounding; they are
+ *                   left out
+ *
+ * \return           SUCCESS, or ERROR_SOLVER_MAXIT when CG fails (e.g. A is not
+ *                   symmetric positive semidefinite)
+ *
+ * \note A may be singular and b may have a component in the kernel of A. The
+ *       iteration stops when |p^T A p| <= 1e-8 p^T D p, D = diag(A), i.e. when the
+ *       search direction p is in the kernel up to rounding (p^T A p may even be
+ *       negative: -2e-12 p^T D p was seen for the Laplacian). The residual cannot
+ *       become smaller than the component of b in the kernel, so x is the iterate
+ *       with the smallest residual.
+ */
+static INT coarse_pcg_sgs(dCSRmat *A,
+                          dvector *b,
+                          dvector *x,
+                          const REAL ctol,
+                          const INT maxit,
+                          const REAL dmin)
+{
+    const INT n = A->row, *IA = A->IA, *JA = A->JA;
+    const REAL *a = A->val;
+    INT i, k, iter, status = ERROR_SOLVER_MAXIT;
+    REAL s, normb = 0.0, normr, best, rz, rz0 = 1.0, pq, pdp;
+
+    REAL *work = (REAL *)calloc(6*n+1, sizeof(REAL));
+    REAL *d = work, *r = work+n, *z = work+2*n, *p = work+3*n, *q = work+4*n;
+    REAL *y = work+5*n; // current iterate; x is the best one
+
+    for (i=0; i<n; ++i) {
+        for (k=IA[i]; k<IA[i+1]; ++k) if (JA[k] == i) d[i] += a[k];
+        if (d[i] < -dmin) goto FINISHED; // not positive semidefinite
+        if (d[i] <= dmin) d[i] = 0.0;
+        r[i] = (d[i] > 0.0) ? b->val[i] : 0.0;
+        x->val[i] = 0.0;
+    }
+    normb = array_norm2(n, r);
+    best = normb;
+    if (normb == 0.0) { status = SUCCESS; goto FINISHED; }
+
+    for (iter=0; iter<maxit; ++iter) {
+
+        // z = B r: forward, then backward Gauss-Seidel
+        for (i=0; i<n; ++i) {
+            z[i] = 0.0;
+            if (d[i] == 0.0) continue;
+            s = r[i];
+            for (k=IA[i]; k<IA[i+1]; ++k) if (JA[k] < i) s -= a[k]*z[JA[k]];
+            z[i] = s/d[i];
+        }
+        for (i=n-1; i>=0; --i) {
+            if (d[i] == 0.0) continue;
+            s = 0.0;
+            for (k=IA[i]; k<IA[i+1]; ++k) if (JA[k] > i) s += a[k]*z[JA[k]];
+            z[i] -= s/d[i];
+        }
+
+        rz = array_dotprod(n, r, z);
+        if ( !(rz > 0.0) ) break;
+        for (i=0; i<n; ++i) p[i] = z[i] + ((iter > 0) ? rz/rz0 : 0.0)*p[i];
+
+        dcsr_mxv(A, p, q);
+        pdp = 0.0;
+        for (i=0; i<n; ++i) {
+            if (d[i] == 0.0) q[i] = 0.0;
+            pdp += d[i]*p[i]*p[i];
+        }
+        pq = array_dotprod(n, p, q);
+        if (fabs(pq) <= 1e-8*pdp) { status = SUCCESS; break; } // p is in the kernel
+        if ( !(pq > 0.0) ) break;
+
+        s = rz/pq;
+        array_axpy(n, s, p, y);
+        array_axpy(n, -s, q, r);
+        rz0 = rz;
+        normr = array_norm2(n, r);
+        if (normr < best) { best = normr; array_cp(n, y, x->val); }
+        if (best <= ctol*normb) { status = SUCCESS; break; }
+    }
+
+FINISHED:
+    free(work);
+    return status;
+}
+
+/*---------------------------------*/
+/*--      Public Functions       --*/
+/*---------------------------------*/
+
+/**
+ * \fn void amg_coarse_itsolver(AMG_data *mgl, dCSRmat *A, dvector *b, dvector *x,
+ *                               const REAL ctol, const SHORT prt_lvl)
+ *
+ * \brief Iterative solver on the coarsest level: CG with symmetric Gauss-Seidel,
+ *        and GMRES if CG fails (A is not symmetric positive semidefinite)
+ *
+ * \param  mgl       pointer to the AMG data; the largest diagonal entry of the finest
+ *                   matrix decides which rows of A are zero up to rounding. NULL:
+ *                   the largest diagonal entry of A is used
  * \param  A         pointer to matrix data
  * \param  b         pointer to rhs data
  * \param  x         pointer to sol data
- * \param  ctol      tolerance for the coarsest level
+ * \param  ctol      tolerance of GMRES; CG always solves to 1e-12, so that the
+ *                   cycle is a linear operator up to rounding
  * \param  prt_lvl   level of output
  *
+ * \note AMG_coarse_solver: 1 (CG), and also 0 (default) for UA and SA AMG
  */
-static void coarse_itsolver(dCSRmat *A,
-                            dvector *b,
-                            dvector *x,
-                            const REAL ctol,
-                            const SHORT prt_lvl)
+void amg_coarse_itsolver(AMG_data *mgl,
+                         dCSRmat *A,
+                         dvector *b,
+                         dvector *x,
+                         const REAL ctol,
+                         const SHORT prt_lvl)
 {
     const INT n = A->row;
-    const INT maxit = 20*n;
+    const dCSRmat *Af = mgl ? &mgl->A : A;
+    REAL dmax = mgl ? mgl->diag_max : 0.0;
+    INT i, k;
 
-    INT status = dcsr_pcg(A, b, x, NULL, ctol, maxit, 1, 0);
+    if (dmax == 0.0) { // not computed yet
+        for (i=0; i<Af->row; ++i)
+            for (k=Af->IA[i]; k<Af->IA[i+1]; ++k)
+                if (Af->JA[k] == i) dmax = MAX(dmax, fabs(Af->val[k]));
+        if (mgl) mgl->diag_max = dmax;
+    }
+
+    INT status = coarse_pcg_sgs(A, b, x, 1e-12, 2*n+20, 1e-13*dmax);
 
     // If CG fails to converge, use GMRES as another safe net
     if ( status < 0 ) {
-        status = dcsr_pvgmres(A, b, x, NULL, ctol, maxit, 30, 1, 0);
+        dvec_set(n, x, 0.0);
+        status = dcsr_pvgmres(A, b, x, NULL, ctol, 20*n, 30, 1, 0);
     }
 
     if ( status < 0 && prt_lvl >= PRINT_MORE ) {
         printf("### HAZMATH WARNING: Coarse level solver failed to converge!\n");
     }
 }
+
+/*---------------------------------*/
+/*--      Private Functions      --*/
+/*---------------------------------*/
 
 /***********************************************************************************************/
 /**
@@ -323,7 +444,7 @@ ForwardSweep:
 	  //#endif
         default:
             // use iterative solver on the coarsest level
-            coarse_itsolver(&mgl[nl-1].A, &mgl[nl-1].b, &mgl[nl-1].x, tol, prtlvl);
+            amg_coarse_itsolver(mgl, &mgl[nl-1].A, &mgl[nl-1].b, &mgl[nl-1].x, tol, prtlvl);
             break;
 
     }
@@ -533,7 +654,7 @@ void amli(AMG_data *mgl,
 
             default:
                 /* use iterative solver on the coarsest level */
-                coarse_itsolver(A0, b0, e0, tol, prtlvl);
+                amg_coarse_itsolver(mgl, A0, b0, e0, tol, prtlvl);
 
         }
 
@@ -677,7 +798,7 @@ void nl_amli (AMG_data *mgl,
 
             default:
                 /* use iterative solver on the coarsest level */
-                coarse_itsolver(A0, b0, e0, tol, prtlvl);
+                amg_coarse_itsolver(mgl, A0, b0, e0, tol, prtlvl);
 
         }
 
@@ -785,7 +906,7 @@ void mgcycle_add(AMG_data *mgl,
 	  //#endif
         default:
             // use iterative solver on the coarsest level
-            coarse_itsolver(&mgl[nl-1].A, &mgl[nl-1].b, &mgl[nl-1].x, tol, prtlvl);
+            amg_coarse_itsolver(mgl, &mgl[nl-1].A, &mgl[nl-1].b, &mgl[nl-1].x, tol, prtlvl);
             break;
 
     }
@@ -906,7 +1027,7 @@ void mgcycle_add_update(AMG_data *mgl,
 	  //#endif
         default:
             // use iterative solver on the coarsest level
-            coarse_itsolver(&mgl[nl-1].A, &mgl[nl-1].b, &mgl[nl-1].x, tol, prtlvl);
+            amg_coarse_itsolver(mgl, &mgl[nl-1].A, &mgl[nl-1].b, &mgl[nl-1].x, tol, prtlvl);
             break;
 
     }
@@ -1029,7 +1150,7 @@ ForwardSweep:
             // cannot pass it on, so it stops, as directsolve_HAZ used to
             if ((status_nk = directsolve_HAZ(mgl[l].A_nk, &r_nk, &z_nk, 0)) < 0) exit(status_nk);
 	    //#else
-            coarse_itsolver(mgl[l].A_nk, &r_nk, &z_nk, 1e-12, 0);
+            amg_coarse_itsolver(NULL, mgl[l].A_nk, &r_nk, &z_nk, 1e-12, 0);
 	    //#endif
 
             // z = z + P_nk*z_nk;
@@ -1114,7 +1235,7 @@ ForwardSweep:
             // cannot pass it on, so it stops, as directsolve_HAZ used to
             if ((status_nk = directsolve_HAZ(mgl[l].A_nk, &r_nk, &z_nk, 0)) < 0) exit(status_nk);
 	    //#else
-	    //            coarse_itsolver(mgl[l].A_nk, &r_nk, &z_nk, 1e-12, 0);
+	    //            amg_coarse_itsolver(NULL, mgl[l].A_nk, &r_nk, &z_nk, 1e-12, 0);
 	    //#endif
 
             // z = z + P_nk*z_nk;
@@ -1495,7 +1616,7 @@ ForwardSweep:
 // #if WITH_UMFPACK // use UMFPACK directly
 //             directsolve_HAZ(mgl[l].A_nk, &r_nk, &z_nk, 0);
 // #else
-//             coarse_itsolver(mgl[l].A_nk, &r_nk, &z_nk, 1e-12, 0);
+//             amg_coarse_itsolver(NULL, mgl[l].A_nk, &r_nk, &z_nk, 1e-12, 0);
 // #endif
 //
 //             // z = z + P_nk*z_nk;

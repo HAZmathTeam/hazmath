@@ -91,7 +91,10 @@ int main (int argc, char* argv[])
   char meshout[40];
   if (inparam.print_level > 3) {
     sprintf(meshout,"output/mesh00.vtu");
-    dump_mesh_vtk(meshout,sc);
+    vtu_data vdata;
+    vtu_data_init(sc, &vdata);
+    sc_write_vtk(meshout, &vdata);
+    vtu_data_free(&vdata);
   }
 
   // Get Quadrature Nodes for the initial Mesh
@@ -341,7 +344,10 @@ int main (int argc, char* argv[])
   // Dump Mesh for plotting
   if (inparam.print_level > 3) {
     sprintf(meshout,"output/mesh%02d.vtu",1);
-    dump_mesh_vtk(meshout,ni.sc);
+    vtu_data vdata;
+    vtu_data_init(ni.sc, &vdata);
+    sc_write_vtk(meshout, &vdata);
+    vtu_data_free(&vdata);
   }
 
   // Update FE Spaces on new mesh

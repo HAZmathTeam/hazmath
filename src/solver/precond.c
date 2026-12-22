@@ -718,6 +718,87 @@ void precond_sum_famg_add2(REAL *r,
 
 /***********************************************************************************************/
 /**
+ * \fn static void hx_amg_solve(AMG_data *mgl, AMG_param *amgparam, const INT maxit)
+ * \brief maxit AMG cycles for A x = b on the finest level of mgl, starting from x = 0:
+ *        the classical AMG cycle if AMG_type is C_AMG, otherwise mgcycle
+ */
+static void hx_amg_solve(AMG_data *mgl, AMG_param *amgparam, const INT maxit)
+{
+    const INT n = mgl[0].A.row;
+    INT i;
+
+    mgl[0].b.row = n; mgl[0].x.row = n;
+    dvec_set(n, &mgl[0].x, 0.0);
+
+    if (mgl[0].wdata == NULL) { // not classical AMG
+        for (i=0;i<maxit;++i) mgcycle(mgl, amgparam);
+        return;
+    }
+
+    REAL *r = (REAL*)malloc(2*n*sizeof(REAL)), *e = r+n;
+    for (i=0;i<maxit;++i) {
+        array_cp(n, mgl[0].b.val, r);
+        if (i > 0) dcsr_aAxpy(-1.0, &mgl[0].A, mgl[0].x.val, r);
+        rs_amg_vcycle_precond(mgl, amgparam, r, e);
+        array_axpy(n, 1.0, e, mgl[0].x.val);
+    }
+    free(r);
+}
+
+/**
+ * \fn static void hx_vector_solve(dCSRmat *A, AMG_data *mgl, HX_comp_data *comp,
+ *                                 AMG_param *amgparam, REAL *b, REAL *x)
+ * \brief Approximate solution of A x = b for a vector P1 matrix A, starting from x = 0
+ *
+ * \param A         Pointer to the matrix
+ * \param mgl       AMG data for the whole matrix, used if comp is NULL
+ * \param comp      AMG data for each component, or NULL
+ * \param amgparam  Pointer to the AMG parameters; maxit is the number of cycles
+ * \param b         Pointer to the right hand side
+ * \param x         Pointer to the solution (OUTPUT)
+ *
+ * \note With comp, one cycle is a symmetric block Gauss-Seidel sweep over the
+ *       components 0,...,dim-1,...,0, with one AMG cycle for each of them.
+ */
+static void hx_vector_solve(dCSRmat *A,
+                            AMG_data *mgl,
+                            HX_comp_data *comp,
+                            AMG_param *amgparam,
+                            REAL *b,
+                            REAL *x)
+{
+    const INT maxit = amgparam->maxit;
+
+    if (comp == NULL) {
+        array_cp(A->row, b, mgl->b.val);
+        hx_amg_solve(mgl, amgparam, maxit);
+        array_cp(A->row, mgl->x.val, x);
+        return;
+    }
+
+    const INT dim = comp->dim, n = A->row/dim;
+    INT i, j, k, l, s;
+    REAL t;
+
+    array_set(A->row, x, 0.0);
+    for (i=0; i<maxit; ++i) {
+        for (s=0; s<2*dim-1; ++s) {
+            k = (s < dim) ? s : 2*dim-2-s;
+            AMG_data *mglk = comp->mgl[k];
+            // residual of component k
+            for (j=0; j<n; ++j) {
+                t = b[j*dim+k];
+                for (l=A->IA[j*dim+k]; l<A->IA[j*dim+k+1]; ++l) t -= A->val[l]*x[A->JA[l]];
+                mglk->b.val[j] = t;
+            }
+            hx_amg_solve(mglk, amgparam, 1);
+            for (j=0; j<n; ++j) x[j*dim+k] += mglk->x.val[j];
+        }
+    }
+}
+
+/***********************************************************************************************/
+/**
  * \fn void precond_hx_curl_additive (REAL *r, REAL *z, void *data)
  *
  * \brief HX preconditioner for H(curl): additive version
@@ -751,36 +832,29 @@ void precond_hx_curl_additive(REAL *r_in,
     dvector rr;
     rr.row = n; rr.val = r;
 
-    SHORT maxit, i;
-
     // smoothing
     smoother_dcsr_sgs(&zz, hxcurldata->A, &rr, smooth_iter);
 
     // solve vector Laplacian
     AMG_param *amgparam_vgrad = hxcurldata->amgparam_vgrad;
-    AMG_data *mgl_vgrad = hxcurldata->mgl_vgrad;
-    maxit = amgparam_vgrad->maxit;
+    REAL *b_vgrad = (REAL*)malloc(2*hxcurldata->A_vgrad->row*sizeof(REAL));
+    REAL *x_vgrad = b_vgrad + hxcurldata->A_vgrad->row;
 
-    mgl_vgrad->b.row = hxcurldata->A_vgrad->row;
-    dcsr_mxv(hxcurldata->Pt_curl, r, mgl_vgrad->b.val);
-    mgl_vgrad->x.row=hxcurldata->A_vgrad->row;
-    dvec_set(hxcurldata->A_vgrad->row, &mgl_vgrad->x, 0.0);
+    dcsr_mxv(hxcurldata->Pt_curl, r, b_vgrad);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_vgrad, amgparam_vgrad);
+    hx_vector_solve(hxcurldata->A_vgrad, hxcurldata->mgl_vgrad, hxcurldata->comp_vgrad,
+                    amgparam_vgrad, b_vgrad, x_vgrad);
 
-    dcsr_aAxpy(1.0, hxcurldata->P_curl, mgl_vgrad->x.val, z);
+    dcsr_aAxpy(1.0, hxcurldata->P_curl, x_vgrad, z);
+    free(b_vgrad);
 
     // solve scalar Laplacian
     AMG_param *amgparam_grad = hxcurldata->amgparam_grad;
     AMG_data *mgl_grad = hxcurldata->mgl_grad;
-    maxit = amgparam_grad->maxit;
 
-    mgl_grad->b.row = hxcurldata->A_grad->row;
     dcsr_mxv(hxcurldata->Gradt, r, mgl_grad->b.val);
-    mgl_grad->x.row=hxcurldata->A_grad->row;
-    dvec_set(hxcurldata->A_grad->row, &mgl_grad->x, 0.0);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_grad, amgparam_grad);
+    hx_amg_solve(mgl_grad, amgparam_grad, amgparam_grad->maxit);
 
     dcsr_aAxpy(1.0, hxcurldata->Grad, mgl_grad->x.val, z);
 
@@ -829,8 +903,6 @@ void precond_hx_curl_multiplicative(REAL *r_in,
     dvector rr;
     rr.row = n; rr.val = r;
 
-    SHORT maxit, i;
-
     // smoothing
     smoother_dcsr_sgs(&zz, hxcurldata->A, &rr, smooth_iter);
 
@@ -839,17 +911,16 @@ void precond_hx_curl_multiplicative(REAL *r_in,
 
     // solve vector Laplacian
     AMG_param *amgparam_vgrad = hxcurldata->amgparam_vgrad;
-    AMG_data *mgl_vgrad = hxcurldata->mgl_vgrad;
-    maxit = amgparam_vgrad->maxit;
+    REAL *b_vgrad = (REAL*)malloc(2*hxcurldata->A_vgrad->row*sizeof(REAL));
+    REAL *x_vgrad = b_vgrad + hxcurldata->A_vgrad->row;
 
-    mgl_vgrad->b.row = hxcurldata->A_vgrad->row;
-    dcsr_mxv(hxcurldata->Pt_curl, r, mgl_vgrad->b.val);
-    mgl_vgrad->x.row=hxcurldata->A_vgrad->row;
-    dvec_set(hxcurldata->A_vgrad->row, &mgl_vgrad->x, 0.0);
+    dcsr_mxv(hxcurldata->Pt_curl, r, b_vgrad);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_vgrad, amgparam_vgrad);
+    hx_vector_solve(hxcurldata->A_vgrad, hxcurldata->mgl_vgrad, hxcurldata->comp_vgrad,
+                    amgparam_vgrad, b_vgrad, x_vgrad);
 
-    dcsr_aAxpy(1.0, hxcurldata->P_curl, mgl_vgrad->x.val, z);
+    dcsr_aAxpy(1.0, hxcurldata->P_curl, x_vgrad, z);
+    free(b_vgrad);
 
     // update r
     array_cp(n, r0, r);
@@ -858,14 +929,10 @@ void precond_hx_curl_multiplicative(REAL *r_in,
     // solve scalar Laplacian
     AMG_param *amgparam_grad = hxcurldata->amgparam_grad;
     AMG_data *mgl_grad = hxcurldata->mgl_grad;
-    maxit = amgparam_grad->maxit;
 
-    mgl_grad->b.row = hxcurldata->A_grad->row;
     dcsr_mxv(hxcurldata->Gradt, r, mgl_grad->b.val);
-    mgl_grad->x.row=hxcurldata->A_grad->row;
-    dvec_set(hxcurldata->A_grad->row, &mgl_grad->x, 0.0);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_grad, amgparam_grad);
+    hx_amg_solve(mgl_grad, amgparam_grad, amgparam_grad->maxit);
 
     dcsr_aAxpy(1.0, hxcurldata->Grad, mgl_grad->x.val, z);
 
@@ -909,8 +976,6 @@ void precond_hx_div_additive_2D(REAL *r_in,
     dvector rr;
     rr.row = n; rr.val = r;
 
-    SHORT maxit, i;
-
     //-----------
     // smoothing
     //-----------
@@ -921,34 +986,29 @@ void precond_hx_div_additive_2D(REAL *r_in,
     // solve div vector Laplacian
     //----------------------------
     AMG_param *amgparam_divgrad = hxdivdata->amgparam_divgrad;
-    AMG_data *mgl_divgrad = hxdivdata->mgl_divgrad;
-    maxit = amgparam_divgrad->maxit;
+    REAL *b_divgrad = (REAL*)malloc(2*hxdivdata->A_divgrad->row*sizeof(REAL));
+    REAL *x_divgrad = b_divgrad + hxdivdata->A_divgrad->row;
 
-    mgl_divgrad->b.row = hxdivdata->A_divgrad->row;
-    dcsr_mxv(hxdivdata->Pt_div, r, mgl_divgrad->b.val);
-    mgl_divgrad->x.row = hxdivdata->A_divgrad->row;
-    dvec_set(hxdivdata->A_divgrad->row, &mgl_divgrad->x, 0.0);
+    dcsr_mxv(hxdivdata->Pt_div, r, b_divgrad);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_divgrad, amgparam_divgrad);
+    hx_vector_solve(hxdivdata->A_divgrad, hxdivdata->mgl_divgrad, hxdivdata->comp_divgrad,
+                    amgparam_divgrad, b_divgrad, x_divgrad);
 
     //----------------------------
     // update solution (additive)
     //----------------------------
-    dcsr_aAxpy(1.0, hxdivdata->P_div, mgl_divgrad->x.val, z);
+    dcsr_aAxpy(1.0, hxdivdata->P_div, x_divgrad, z);
+    free(b_divgrad);
 
     //------------------------
     // solve scalar Laplacian
     //------------------------
     AMG_param *amgparam_grad = hxdivdata->amgparam_grad;
     AMG_data *mgl_grad = hxdivdata->mgl_grad;
-    maxit = amgparam_grad->maxit;
 
-    mgl_grad->b.row = hxdivdata->Curlt->row;
     dcsr_mxv(hxdivdata->Curlt, r, mgl_grad->b.val);
-    mgl_grad->x.row=hxdivdata->A_grad->row;
-    dvec_set(hxdivdata->A_grad->row, &mgl_grad->x, 0.0);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_grad, amgparam_grad);
+    hx_amg_solve(mgl_grad, amgparam_grad, amgparam_grad->maxit);
 
     //---------------------------
     // update solution (additive)
@@ -1000,9 +1060,6 @@ void precond_hx_div_multiplicative_2D(REAL *r_in,
     dvector rr;
     rr.row = n; rr.val = r;
 
-    //SHORT maxit;
-    SHORT maxit, i;
-
     //-----------
     // smoothing
     //-----------
@@ -1018,8 +1075,8 @@ void precond_hx_div_multiplicative_2D(REAL *r_in,
     // solve div vector Laplacian
     //----------------------------
     AMG_param *amgparam_divgrad = hxdivdata->amgparam_divgrad;
-    AMG_data *mgl_divgrad = hxdivdata->mgl_divgrad;
-    //maxit = amgparam_divgrad->maxit;
+    REAL *b_divgrad = (REAL*)malloc(2*hxdivdata->A_divgrad->row*sizeof(REAL));
+    REAL *x_divgrad = b_divgrad + hxdivdata->A_divgrad->row;
 
     /*
     // solve with AMG only
@@ -1038,21 +1095,18 @@ void precond_hx_div_multiplicative_2D(REAL *r_in,
     dcsr_aAxpy(1.0, hxdivdata->P_div, mgl_divgrad->x.val, z);
     */
 
-    maxit = amgparam_divgrad->maxit;
-
     // maxit AMG cycles, as in the other HX preconditioners (this used an
     // inner FGMRES to 1e-3, which made the preconditioner nonlinear)
-    mgl_divgrad->b.row = hxdivdata->A_divgrad->row;
-    dcsr_mxv(hxdivdata->Pt_div, r, mgl_divgrad->b.val);
-    mgl_divgrad->x.row = hxdivdata->A_divgrad->row;
-    dvec_set(hxdivdata->A_divgrad->row, &mgl_divgrad->x, 0.0);
+    dcsr_mxv(hxdivdata->Pt_div, r, b_divgrad);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_divgrad, amgparam_divgrad);
+    hx_vector_solve(hxdivdata->A_divgrad, hxdivdata->mgl_divgrad, hxdivdata->comp_divgrad,
+                    amgparam_divgrad, b_divgrad, x_divgrad);
 
     //-----------------
     // update solution
     //-----------------
-    dcsr_aAxpy(1.0, hxdivdata->P_div, mgl_divgrad->x.val, z);
+    dcsr_aAxpy(1.0, hxdivdata->P_div, x_divgrad, z);
+    free(b_divgrad);
 
     /*
     // solve wth AMG+krylov (instead of the maxit cycles above; makes the
@@ -1094,7 +1148,6 @@ void precond_hx_div_multiplicative_2D(REAL *r_in,
     //------------------------
     AMG_param *amgparam_grad = hxdivdata->amgparam_grad;
     AMG_data *mgl_grad = hxdivdata->mgl_grad;
-    //maxit = amgparam_grad->maxit;
 
     /*
     // solve with AMG only
@@ -1113,16 +1166,11 @@ void precond_hx_div_multiplicative_2D(REAL *r_in,
     dcsr_aAxpy(1.0, hxdivdata->Curl, mgl_grad->x.val, z);
     */
 
-    maxit = amgparam_grad->maxit;
-
     // maxit AMG cycles, as in the other HX preconditioners (this used an
     // inner FGMRES to 1e-3, which made the preconditioner nonlinear)
-    mgl_grad->b.row = hxdivdata->Curlt->row;
     dcsr_mxv(hxdivdata->Curlt, r, mgl_grad->b.val);
-    mgl_grad->x.row=hxdivdata->A_grad->row;
-    dvec_set(hxdivdata->A_grad->row, &mgl_grad->x, 0.0);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_grad, amgparam_grad);
+    hx_amg_solve(mgl_grad, amgparam_grad, amgparam_grad->maxit);
 
     //-----------------
     // update solution
@@ -1199,27 +1247,24 @@ void precond_hx_div_additive(REAL *r_in,
     dvector rr;
     rr.row = n; rr.val = r;
 
-    SHORT maxit, i;
-
     // smoothing
     smoother_dcsr_sgs(&zz, hxdivdata->A, &rr, smooth_iter);
     //smoother_dcsr_jacobi(&zz, 0, n, 1, hxdivdata->A, &rr, smooth_iter);
 
     // solve div vector Laplacian
     AMG_param *amgparam_divgrad = hxdivdata->amgparam_divgrad;
-    AMG_data *mgl_divgrad = hxdivdata->mgl_divgrad;
-    maxit = amgparam_divgrad->maxit;
+    REAL *b_divgrad = (REAL*)malloc(2*hxdivdata->A_divgrad->row*sizeof(REAL));
+    REAL *x_divgrad = b_divgrad + hxdivdata->A_divgrad->row;
 
-    mgl_divgrad->b.row = hxdivdata->A_divgrad->row;
-    dcsr_mxv(hxdivdata->Pt_div, r, mgl_divgrad->b.val);
-    mgl_divgrad->x.row=hxdivdata->A_divgrad->row;
-    dvec_set(hxdivdata->A_divgrad->row, &mgl_divgrad->x, 0.0);
+    dcsr_mxv(hxdivdata->Pt_div, r, b_divgrad);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_divgrad, amgparam_divgrad);
+    hx_vector_solve(hxdivdata->A_divgrad, hxdivdata->mgl_divgrad, hxdivdata->comp_divgrad,
+                    amgparam_divgrad, b_divgrad, x_divgrad);
     //dcsr_pvfgmres(hxdivdata->A_divgrad, &mgl_divgrad->b, &mgl_divgrad->x, NULL, 1e-3, 1000, 1000, 1, 1);
     //directsolve_HAZ(hxdivdata->A_divgrad, &(mgl_divgrad->b), &(mgl_divgrad->x), 1);
 
-    dcsr_aAxpy(1.0, hxdivdata->P_div, mgl_divgrad->x.val, z);
+    dcsr_aAxpy(1.0, hxdivdata->P_div, x_divgrad, z);
+    free(b_divgrad);
 
     /*
     INT j;
@@ -1250,20 +1295,20 @@ void precond_hx_div_additive(REAL *r_in,
 
     // solve scalar Laplacian
     AMG_param *amgparam_curlgrad = hxdivdata->amgparam_curlgrad;
-    AMG_data *mgl_curlgrad = hxdivdata->mgl_curlgrad;
-    maxit = amgparam_curlgrad->maxit;
+    REAL *b_curlgrad = (REAL*)malloc(2*hxdivdata->A_curlgrad->row*sizeof(REAL));
+    REAL *x_curlgrad = b_curlgrad + hxdivdata->A_curlgrad->row;
 
     REAL *temp = (REAL*)calloc(hxdivdata->Curlt->row,sizeof(REAL));
     dcsr_mxv(hxdivdata->Curlt, r, temp);
-    mgl_curlgrad->b.row = hxdivdata->Pt_curl->row;
-    dcsr_mxv(hxdivdata->Pt_curl, temp, mgl_curlgrad->b.val);
-    dvec_set(hxdivdata->A_curlgrad->row, &mgl_curlgrad->x, 0.0);
+    dcsr_mxv(hxdivdata->Pt_curl, temp, b_curlgrad);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_curlgrad, amgparam_curlgrad);
+    hx_vector_solve(hxdivdata->A_curlgrad, hxdivdata->mgl_curlgrad, hxdivdata->comp_curlgrad,
+                    amgparam_curlgrad, b_curlgrad, x_curlgrad);
     //dcsr_pvfgmres(hxdivdata->A_curlgrad, &mgl_curlgrad->b, &mgl_curlgrad->x, NULL, 1e-3, 1000, 1000, 1, 1);
     //directsolve_HAZ(hxdivdata->A_curlgrad, &(mgl_curlgrad->b), &(mgl_curlgrad->x),1);
 
-    dcsr_mxv(hxdivdata->P_curl, mgl_curlgrad->x.val, temp);
+    dcsr_mxv(hxdivdata->P_curl, x_curlgrad, temp);
+    free(b_curlgrad);
     dcsr_aAxpy(1.0, hxdivdata->Curl, temp, z);
     /*
     for(j=0;j<n;j++){
@@ -1323,8 +1368,6 @@ void precond_hx_div_multiplicative(REAL *r_in,
     dvector rr;
     rr.row = n; rr.val = r;
 
-    SHORT maxit, i;
-
     //--------------------------
     // smoothing
     //--------------------------
@@ -1339,21 +1382,19 @@ void precond_hx_div_multiplicative(REAL *r_in,
     //----------------------------
     //printf("div grad\n");
     AMG_param *amgparam_divgrad = hxdivdata->amgparam_divgrad;
-    AMG_data *mgl_divgrad = hxdivdata->mgl_divgrad;
-    maxit = amgparam_divgrad->maxit;
+    REAL *b_divgrad = (REAL*)malloc(2*hxdivdata->A_divgrad->row*sizeof(REAL));
+    REAL *x_divgrad = b_divgrad + hxdivdata->A_divgrad->row;
 
     // solve with AMG only
-    mgl_divgrad->b.row = hxdivdata->A_divgrad->row;
-    dcsr_mxv(hxdivdata->Pt_div, r, mgl_divgrad->b.val);
+    dcsr_mxv(hxdivdata->Pt_div, r, b_divgrad);
 
-    mgl_divgrad->x.row=hxdivdata->A_divgrad->row;
-    dvec_set(hxdivdata->A_divgrad->row, &mgl_divgrad->x, 0.0);
-
-    for (i=0;i<maxit;++i) mgcycle(mgl_divgrad, amgparam_divgrad);
+    hx_vector_solve(hxdivdata->A_divgrad, hxdivdata->mgl_divgrad, hxdivdata->comp_divgrad,
+                    amgparam_divgrad, b_divgrad, x_divgrad);
     //dcsr_pvfgmres(hxdivdata->A_divgrad, &mgl_divgrad->b, &mgl_divgrad->x, NULL, 1e-6, 1000, 1000, 1, 1);
     //directsolve_HAZ(hxdivdata->A_divgrad, &(mgl_divgrad->b), &(mgl_divgrad->x), 0);
 
-    dcsr_aAxpy(1.0, hxdivdata->P_div, mgl_divgrad->x.val, z);
+    dcsr_aAxpy(1.0, hxdivdata->P_div, x_divgrad, z);
+    free(b_divgrad);
 
     /*
     // solve wth AMG+krylov
@@ -1413,21 +1454,22 @@ void precond_hx_div_multiplicative(REAL *r_in,
     //-----------------------------
     //printf("curl grad\n");
     AMG_param *amgparam_curlgrad = hxdivdata->amgparam_curlgrad;
-    AMG_data *mgl_curlgrad = hxdivdata->mgl_curlgrad;
+    REAL *b_curlgrad = (REAL*)malloc(2*hxdivdata->A_curlgrad->row*sizeof(REAL));
+    REAL *x_curlgrad = b_curlgrad + hxdivdata->A_curlgrad->row;
 
     REAL *temp = hxdivdata->w;
     dcsr_mxv(hxdivdata->Curlt, r, temp);
 
     // solve with AMG only
-    mgl_curlgrad->b.row = hxdivdata->Pt_curl->row;
-    dcsr_mxv(hxdivdata->Pt_curl, temp, mgl_curlgrad->b.val);
-    dvec_set(hxdivdata->A_curlgrad->row, &mgl_curlgrad->x, 0.0);
+    dcsr_mxv(hxdivdata->Pt_curl, temp, b_curlgrad);
 
-    for (i=0;i<maxit;++i) mgcycle(mgl_curlgrad, amgparam_curlgrad);
+    hx_vector_solve(hxdivdata->A_curlgrad, hxdivdata->mgl_curlgrad, hxdivdata->comp_curlgrad,
+                    amgparam_curlgrad, b_curlgrad, x_curlgrad);
     //dcsr_pvfgmres(hxdivdata->A_curlgrad, &mgl_curlgrad->b, &mgl_curlgrad->x, NULL, 1e-6, 1000, 1000, 1, 1);
     //directsolve_HAZ(hxdivdata->A_curlgrad, &(mgl_curlgrad->b), &(mgl_curlgrad->x),0);
 
-    dcsr_mxv(hxdivdata->P_curl, mgl_curlgrad->x.val, temp);
+    dcsr_mxv(hxdivdata->P_curl, x_curlgrad, temp);
+    free(b_curlgrad);
     dcsr_aAxpy(1.0, hxdivdata->Curl, temp, z);
 
     /*

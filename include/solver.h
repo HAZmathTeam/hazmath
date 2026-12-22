@@ -161,6 +161,10 @@ typedef struct {
     // User defined smoother
     void *wdata;
 
+    //! largest diagonal entry of the finest matrix (only in mgl[0]); 0: not
+    //! computed yet, see amg_coarse_itsolver
+    REAL diag_max;
+
 } AMG_data; /**< Data for AMG */
 
 /**
@@ -561,6 +565,24 @@ typedef struct {
 
 /***********************************************************************************************/
 
+/**
+ * \struct HX_comp_data
+ * \brief AMG for the components of a vector P1 matrix, used by the HX
+ *        preconditioners: one hierarchy for each diagonal block A_kk, where A_kk
+ *        couples component k with itself.
+ */
+typedef struct {
+
+    //! number of components; component k at node j has number j*dim + k
+    INT dim;
+
+    //! AMG data, one hierarchy for each component
+    AMG_data **mgl;
+
+} HX_comp_data;
+
+/***********************************************************************************************/
+
 typedef struct {
 
     /*!
@@ -595,8 +617,11 @@ typedef struct {
     //! AMG parameters for vector Laplacian
     AMG_param *amgparam_vgrad;
 
-    //! AMG data for vector Laplacian
+    //! AMG data for vector Laplacian (NULL if comp_vgrad is used)
     AMG_data *mgl_vgrad;
+
+    //! AMG data for each component of the vector Laplacian (or NULL)
+    HX_comp_data *comp_vgrad;
 
     /* ---------------------*/
     /* scalar Laplacian information */
@@ -672,14 +697,20 @@ typedef struct {
     //! AMG parameters for vector Laplacian
     AMG_param *amgparam_curlgrad;
 
-    //! AMG data for vector Laplacian
+    //! AMG data for vector Laplacian (NULL if comp_curlgrad is used)
     AMG_data *mgl_curlgrad;
+
+    //! AMG data for each component of the vector Laplacian (or NULL)
+    HX_comp_data *comp_curlgrad;
 
     //! AMG parameters for vector Laplacian
     AMG_param *amgparam_divgrad;
 
-    //! AMG data for vector Laplacian
+    //! AMG data for vector Laplacian (NULL if comp_divgrad is used)
     AMG_data *mgl_divgrad;
+
+    //! AMG data for each component of the vector Laplacian (or NULL)
+    HX_comp_data *comp_divgrad;
 
     /* ---------------------*/
     /* scalar Laplacian information */

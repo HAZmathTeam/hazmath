@@ -65,3 +65,7 @@ linear_itsolver_tol		  = 1e-8  % tolerance for linear iterative solver
 linear_stop_type		    = 1     % 1 ||r||/||b|| | 2 ||r||_B/||b||_B | % 3 ||r||/||x||
 linear_restart 			    = 100		% restart for GMRes
 linear_precond_type		  = 0		%  0 Null | 1 Diag | 2 AMG
+
+AMG_type				= UA	% AMG, also inside HX: UA | SA | C (classical, RS); use UA with W, C with V
+AMG_cycle_type			= W	% V | W
+AMG_coarse_solver		= 1	% coarsest level: 1 CG with SymGS | 32 direct (HX always uses 1)

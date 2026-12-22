@@ -16,40 +16,6 @@
 /*--      Private Functions      --*/
 /*---------------------------------*/
 /**
- * \fn static void coarse_fitsolver(dCSRmat *A, dvector *b, dvector *x,
- *                                 const REAL ctol, const SHORT prt_lvl)
- *
- * \brief Iterative on the coarset level
- *
- * \param  A         pointer to matrix data
- * \param  b         pointer to rhs data
- * \param  x         pointer to sol data
- * \param  ctol      tolerance for the coarsest level
- * \param  prt_lvl   level of output
- *
- */
-static void coarse_fitsolver(dCSRmat *A,
-                             dvector *b,
-                             dvector *x,
-                             const REAL ctol,
-                             const SHORT prt_lvl)
-{
-    const INT n = A->row;
-    const INT maxit = 20*n;
-
-    INT status = dcsr_pcg(A, b, x, NULL, ctol, maxit, 1, 0);
-
-    // If CG fails to converge, use GMRES as another safe net
-    if ( status < 0 ) {
-        status = dcsr_pvgmres(A, b, x, NULL, ctol, maxit, 30, 1, 0);
-    }
-
-    if ( status < 0 && prt_lvl >= PRINT_MORE ) {
-        printf("### HAZMATH WARNING: Coarse level solver failed to converge!\n");
-    }
-}
-
-/**
  * \fn static void coarse_fracinv(dCSRmat *A, dvector *b, dvector *x, dCSRmat *M,
  *                                const REAL ctol, const SHORT prt_lvl)
  *
@@ -297,7 +263,7 @@ ForwardSweep:
 	  //#endif
         default:
             // use iterative solver on the coarsest level
-            coarse_fitsolver(&mgl[nl-1].A, &mgl[nl-1].b, &mgl[nl-1].x, tol,
+            amg_coarse_itsolver(mgl, &mgl[nl-1].A, &mgl[nl-1].b, &mgl[nl-1].x, tol,
             prtlvl);
             break;
 
@@ -630,7 +596,7 @@ void famli(AMG_data *mgl,
 
             default:
                 /* use iterative solver on the coarsest level */
-                coarse_fitsolver(A0, b0, e0, tol, prtlvl);
+                amg_coarse_itsolver(mgl, A0, b0, e0, tol, prtlvl);
 
         }
 

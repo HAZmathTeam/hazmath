@@ -16,6 +16,60 @@
 /*--      Private Functions      --*/
 /*---------------------------------*/
 
+/**
+ * \fn static void sym_tridiag_eig(INT n, REAL *d, REAL *e)
+ *
+ * \brief All eigenvalues of a symmetric tridiagonal matrix, with LAPACK (dsterf)
+ *        or, without LAPACK, by bisection with Sturm sequences
+ *
+ * \param n   Size of the matrix
+ * \param d   Diagonal; on output the eigenvalues in ascending order
+ * \param e   Off-diagonal, n-1 entries; may be overwritten
+ */
+static void sym_tridiag_eig(INT n, REAL *d, REAL *e)
+{
+#if WITH_LAPACK
+    INT info;
+    dsterf_(&n, d, e, &info);
+#else
+    INT i, k, it, cnt;
+    REAL lo, hi, mid, q, r, emax = 0.0, gl = BIGREAL, gu = -BIGREAL;
+    REAL *w = (REAL *)calloc(n, sizeof(REAL));
+
+    // all eigenvalues are in [gl,gu] (Gershgorin)
+    for (i=0; i<n; i++) {
+        r = ((i > 0) ? ABS(e[i-1]) : 0.0) + ((i < n-1) ? ABS(e[i]) : 0.0);
+        gl = MIN(gl, d[i]-r);
+        gu = MAX(gu, d[i]+r);
+        if (i < n-1) emax = MAX(emax, ABS(e[i]));
+    }
+    const REAL pivmin = 1e-300*MAX(1.0, emax*emax);
+
+    for (k=0; k<n; k++) { // eigenvalue number k
+        lo = (k > 0) ? w[k-1] : gl;
+        hi = gu;
+        for (it=0; it<200; it++) {
+            mid = 0.5*(lo+hi);
+            if (mid <= lo || mid >= hi) break;
+            // cnt: number of eigenvalues smaller than mid
+            cnt = 0;
+            q = 1.0;
+            for (i=0; i<n; i++) {
+                q = d[i] - mid - ((i > 0) ? e[i-1]*e[i-1]/q : 0.0);
+                if (ABS(q) < pivmin) q = -pivmin;
+                if (q < 0.0) cnt++;
+            }
+            if (cnt > k) hi = mid;
+            else lo = mid;
+        }
+        w[k] = 0.5*(lo+hi);
+    }
+
+    array_cp(n, w, d);
+    free(w);
+#endif
+}
+
 //! Warning for residual false convergence
 #define ITS_FACONV  printf("### HAZMATH WARNING: False convergence!\n")
 
@@ -689,10 +743,8 @@ INT dcsr_pcg_w_cond_est(dCSRmat *A,
     free(alpha_all);
     free(beta_all);
 
-#if WITH_LAPACK
-    INT info;
     // call symmetric tridiagonal matrix eigensolver
-    dsterf_(&iter_condest, d0, d1, &info);
+    sym_tridiag_eig(iter_condest, d0, d1);
 
     // estimate the condition number
     *condest = d0[iter_condest-1]/d0[0];
@@ -700,10 +752,6 @@ INT dcsr_pcg_w_cond_est(dCSRmat *A,
     // clean
     if(d0) free(d0);
     if(d1) free(d1);
-#else
-    error_extlib(252, __FUNCTION__, "LAPACK");
-    return iter;
-#endif
 
 FINISHED:  // finish the iterative method
     if ( prtlvl > PRINT_NONE ) ITS_FINAL(iter,MaxIt,relres);
@@ -1341,11 +1389,9 @@ INT dbsr_pcg_w_cond_est(dBSRmat     *A,
     free(alpha_all);
     free(beta_all);
 
-#if WITH_LAPACK
-    INT info;
 
     // call symmetric tridiagonal matrix eigensolver
-    dsterf_(&iter_condest, d0, d1, &info);
+    sym_tridiag_eig(iter_condest, d0, d1);
 
     // estimate the condition number
     *condest = d0[iter_condest-1]/d0[0];
@@ -1353,10 +1399,6 @@ INT dbsr_pcg_w_cond_est(dBSRmat     *A,
     // clean
     if(d0) free(d0);
     if(d1) free(d1);
-#else
-    error_extlib(252, __FUNCTION__, "LAPACK");
-    return iter;
-#endif
 
 FINISHED:  // finish iterative method
     if ( PrtLvl > PRINT_NONE ) ITS_FINAL(iter,MaxIt,relres);
@@ -1981,10 +2023,8 @@ INT bdcsr_pcg_w_cond_est(block_dCSRmat *A,
     free(alpha_all);
     free(beta_all);
 
-#if WITH_LAPACK
-    INT info;
     // call symmetric tridiagonal matrix eigensolver
-    dsterf_(&iter_condest, d0, d1, &info);
+    sym_tridiag_eig(iter_condest, d0, d1);
 
     // estimate the condition number
     *condest = d0[iter_condest-1]/d0[0];
@@ -1992,10 +2032,6 @@ INT bdcsr_pcg_w_cond_est(block_dCSRmat *A,
     // clean
     if(d0) free(d0);
     if(d1) free(d1);
-#else
-    error_extlib(252, __FUNCTION__, "LAPACK");
-    return iter;
-#endif
 
 FINISHED:  // finish the iterative method
     if ( prtlvl > PRINT_NONE ) ITS_FINAL(iter,MaxIt,relres);
@@ -2846,7 +2882,6 @@ FINISHED:  // finish the iterative method
  * \note Condition number is estimated from eigenvalues of the symmetric tridiagonal
  *       matrix built from the Lanczos coefficients accumulated during the iteration.
  *       Since MINRES handles indefinite systems, condest = max|lambda| / min|lambda|.
- *       Requires LAPACK (dsterf_).
  *
  */
 INT dcsr_pminres_w_cond_est(dCSRmat *A,
@@ -3261,12 +3296,10 @@ INT dcsr_pminres_w_cond_est(dCSRmat *A,
     for (i = 0; i < iter_condest; i++)   d0[i] = alpha_all[i];
     for (i = 0; i < iter_condest-1; i++) d1[i] = beta_all[i+1];
 
-#if WITH_LAPACK
-    INT info;
     REAL lambda_max_abs, lambda_min_abs;
 
     // call symmetric tridiagonal eigensolver (eigenvalues returned in d0, ascending)
-    dsterf_(&iter_condest, d0, d1, &info);
+    sym_tridiag_eig(iter_condest, d0, d1);
 
     // condition number: max|lambda| / min|lambda|
     // eigenvalues can be negative for indefinite systems, so check both ends for max
@@ -3281,10 +3314,6 @@ INT dcsr_pminres_w_cond_est(dCSRmat *A,
     // clean
     if(d0) free(d0);
     if(d1) free(d1);
-#else
-    error_extlib(252, __FUNCTION__, "LAPACK");
-    return iter;
-#endif
 
 FINISHED:  // finish the iterative method
     if ( prtlvl > PRINT_NONE ) ITS_FINAL(iter,MaxIt,relres);
@@ -3725,7 +3754,6 @@ FINISHED:  // finish the iterative method
  * \note Condition number is estimated from eigenvalues of the symmetric tridiagonal
  *       matrix built from the Lanczos coefficients accumulated during the iteration.
  *       Since MINRES handles indefinite systems, condest = max|lambda| / min|lambda|.
- *       Requires LAPACK (dsterf_).
  *
  */
 INT bdcsr_pminres_w_cond_est(block_dCSRmat *A,
@@ -4139,12 +4167,10 @@ INT bdcsr_pminres_w_cond_est(block_dCSRmat *A,
     //for (i = 0; i< iter_condest; i++) printf("alpha[%d] = %f\n", i, alpha_all[i]);
     //for (i = 0; i< iter_condest; i++) printf("beta[%d] = %f\n", i, beta_all[i]);
 
-#if WITH_LAPACK
-    INT info;
     REAL lambda_max_abs, lambda_min_abs;
 
     // call symmetric tridiagonal eigensolver (eigenvalues returned in d0, ascending)
-    dsterf_(&iter_condest, d0, d1, &info);
+    sym_tridiag_eig(iter_condest, d0, d1);
 
     // print the full Lanczos eigenvalue spectrum only at high verbosity
     // (one line per iteration; floods the log otherwise)
@@ -4166,10 +4192,6 @@ INT bdcsr_pminres_w_cond_est(block_dCSRmat *A,
     // clean
     if(d0) free(d0);
     if(d1) free(d1);
-#else
-    error_extlib(252, __FUNCTION__, "LAPACK");
-    return iter;
-#endif
 
 FINISHED:  // finish the iterative method
     if ( prtlvl > PRINT_NONE ) ITS_FINAL(iter,MaxIt,relres);

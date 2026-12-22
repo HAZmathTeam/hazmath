@@ -278,11 +278,7 @@ int main(int argc, char* argv[]) {
     if (FE.FEtype == 20) { // Nedelec element
       linear_itparam.linear_precond_type = PREC_HX_CURL_M; // use HX preconditioner for curl
     } else if (FE.FEtype == 30) { // RT element
-      if (dim == 3) {
-        linear_itparam.linear_precond_type = PREC_HX_DIV_M; // use HX preconditioner for div
-      } else {
-        linear_itparam.linear_precond_type = PREC_AMG;
-      }
+      linear_itparam.linear_precond_type = PREC_HX_DIV_M; // use HX preconditioner for div
     } else { // Lagrange element
       linear_itparam.linear_precond_type = PREC_AMG; // use AMG
     }
@@ -340,15 +336,20 @@ int main(int argc, char* argv[]) {
         dCSRmat Curl;
         dCSRmat P_div;
 
-        // get P_curl and Grad
-        get_Pigrad_H1toNed(&P_curl, sc);
-        get_curl_NedtoRT(&Curl, sc); // needs to have a 2D version for this--XH
-        get_Pigrad_H1toRT(&P_div, &P_curl, &Curl, sc);
-
-        solver_flag = linear_solver_dcsr_krylov_hx_div(&A, &b, &u, &linear_itparam, &amgparam, &P_curl, &P_div, &Curl);
+        // get the interpolations and the curl
+        if (dim == 2) { // Curl is the rotated gradient, P_curl is not needed
+          get_rot_H1toRT_2D(&Curl, sc);
+          get_Pigrad_H1toRT_2D(&P_div, sc);
+          solver_flag = linear_solver_dcsr_krylov_hx_div(&A, &b, &u, &linear_itparam, &amgparam, NULL, &P_div, &Curl);
+        } else {
+          get_Pigrad_H1toNed(&P_curl, sc);
+          get_curl_NedtoRT(&Curl, sc);
+          get_Pigrad_H1toRT(&P_div, &P_curl, &Curl, sc);
+          solver_flag = linear_solver_dcsr_krylov_hx_div(&A, &b, &u, &linear_itparam, &amgparam, &P_curl, &P_div, &Curl);
+          dcsr_free(&P_curl);
+        }
 
         // clean
-        dcsr_free(&P_curl);
         dcsr_free(&Curl);
         dcsr_free(&P_div);
 

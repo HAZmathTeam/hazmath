@@ -46,11 +46,6 @@ void vmb_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) 
   compute_l1_diag(&mgl[0].A, &aux0->l1_diag);
   mgl[0].wdata = aux0;
 
-  fprintf(stderr,
-    "Building VMB+RS hierarchy (threshold=%.2f, min_size=%lld)\n",
-    threshold, (long long)min_size);
-  fprintf(stderr, "  Level 1: n = %lld, nnz = %lld\n", (long long)A->row, (long long)A->nnz);
-
   INT nlev = 1;
   const dCSRmat* Ac = &mgl[0].A;
 
@@ -66,17 +61,11 @@ void vmb_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) 
     /* VMB on finest level, RS on all coarser levels */
     if (nlev == 1) {
       vmb_coarsening(&cur_aux->A_filtered, cf, &n_coarse);
-      fprintf(stderr, "    coarsening: VMB (n_coarse=%lld, ratio=%.2f)\n",
-              (long long)n_coarse, (REAL)n_fine / n_coarse);
     } else {
       rs_coarsening(&cur_aux->A_filtered, cf, &n_coarse);
-      fprintf(stderr, "    coarsening: RS  (n_coarse=%lld, ratio=%.2f)\n",
-              (long long)n_coarse, (REAL)n_fine / n_coarse);
     }
 
     if (n_coarse == 0 || n_coarse >= n_fine) {
-      fprintf(stderr, "  Coarsening stalled at level %lld (n_coarse=%lld)\n",
-              (long long)nlev, (long long)n_coarse);
       free(cf);
       break;
     }
@@ -93,30 +82,17 @@ void vmb_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) 
     for (INT i = 0; i < n_fine; i++)
       if (cf[i] != 1) cur_aux->cf_order[idx++] = i;
 
-    fprintf(stderr, "    interpolation ... "); fflush(stderr);
-    clock_t clk_interp = clock();
     rs_standard_interpolation(&mgl[nlev - 1].A, &cur_aux->A_filtered, cf, &mgl[nlev - 1].P);
-    fprintf(stderr, "done (%.3f s, P: %lld x %lld, nnz=%lld)\n",
-            (double)(clock() - clk_interp) / CLOCKS_PER_SEC,
-            (long long)mgl[nlev - 1].P.row, (long long)mgl[nlev - 1].P.col,
-            (long long)mgl[nlev - 1].P.nnz);
-    fflush(stderr);
 
     free(cf);
 
-    fprintf(stderr, "    RAP (P^T A P) ... "); fflush(stderr);
-    clock_t clk_rap = clock();
     dCSRmat Pt;
     dcsr_alloc(mgl[nlev - 1].P.col, mgl[nlev - 1].P.row, mgl[nlev - 1].P.nnz, &Pt);
     dcsr_transz(&mgl[nlev - 1].P, NULL, &Pt);
     dCSRmat Ac_new;
     dcsr_rap(&Pt, &mgl[nlev - 1].A, &mgl[nlev - 1].P, &Ac_new);
     dcsr_free(&Pt);
-    fprintf(stderr, "done (%.3f s)\n", (double)(clock() - clk_rap) / CLOCKS_PER_SEC);
-    fflush(stderr);
 
-    fprintf(stderr, "    symmetrize ... "); fflush(stderr);
-    clock_t clk_sym = clock();
     {
       dCSRmat Ac_t;
       dcsr_alloc(Ac_new.col, Ac_new.row, Ac_new.nnz, &Ac_t);
@@ -127,12 +103,6 @@ void vmb_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) 
       dcsr_free(&Ac_t);
       Ac_new = Ac_sum;
     }
-    fprintf(stderr, "done (%.3f s)\n", (double)(clock() - clk_sym) / CLOCKS_PER_SEC);
-    fflush(stderr);
-
-    fprintf(stderr, "  Level %lld: n = %lld, nnz = %lld (ratio %.2f)\n",
-            (long long)(nlev + 1), (long long)n_coarse, (long long)Ac_new.nnz,
-            (REAL)n_fine / n_coarse);
 
     mgl[nlev].A = Ac_new;
     rs_level_aux* next_aux = rs_aux_create();
@@ -148,13 +118,6 @@ void vmb_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) 
   rs_level_aux* coarsest_aux = RS_AUX(mgl, nlev - 1);
   memset(&coarsest_aux->L_ichol, 0, sizeof(dCSRmat));
   ichol_compute(&mgl[nlev - 1].A, &coarsest_aux->L_ichol);
-  if (coarsest_aux->L_ichol.nnz > 0) {
-    fprintf(stderr, "VMB+RS hierarchy complete: %lld levels (coarsest ichol nnz=%lld)\n\n",
-            (long long)nlev, (long long)coarsest_aux->L_ichol.nnz);
-  } else {
-    fprintf(stderr, "VMB+RS hierarchy complete: %lld levels (coarsest: direct solve)\n\n",
-            (long long)nlev);
-  }
 }
 
 /* ======================================================================
@@ -196,11 +159,6 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
   compute_l1_diag(&mgl[0].A, &aux0->l1_diag);
   mgl[0].wdata = aux0;
 
-  fprintf(stderr,
-    "Building RS hierarchy (threshold=%.2f, min_size=%lld)\n",
-    threshold, (long long)min_size);
-  fprintf(stderr, "  Level 1: n = %lld, nnz = %lld\n", (long long)A->row, (long long)A->nnz);
-
   INT nlev = 1;
   const dCSRmat* Ac = &mgl[0].A;
 
@@ -217,8 +175,6 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
     rs_coarsening(&cur_aux->A_filtered, cf, &n_coarse);
 
     if (n_coarse == 0 || n_coarse >= n_fine) {
-      fprintf(stderr, "  Coarsening stalled at level %lld (n_coarse=%lld)\n",
-              (long long)nlev, (long long)n_coarse);
       free(cf);
       break;
     }
@@ -238,28 +194,17 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
       if (cf[i] != 1) cur_aux->cf_order[idx++] = i;
 
     /* Step 3: Standard interpolation */
-    fprintf(stderr, "    interpolation ... "); fflush(stderr);
-    clock_t clk_interp = clock();
     rs_standard_interpolation(&mgl[nlev - 1].A, &cur_aux->A_filtered, cf, &mgl[nlev - 1].P);
-    fprintf(stderr, "done (%.3f s, P: %lld x %lld, nnz=%lld)\n",
-            (double)(clock() - clk_interp) / CLOCKS_PER_SEC,
-            (long long)mgl[nlev - 1].P.row, (long long)mgl[nlev - 1].P.col,
-            (long long)mgl[nlev - 1].P.nnz);
-    fflush(stderr);
 
     free(cf);
 
     /* Step 4: Galerkin coarse-grid operator Ac = P^T A P */
-    fprintf(stderr, "    RAP (P^T A P) ... "); fflush(stderr);
-    clock_t clk_rap = clock();
     dCSRmat Pt;
     dcsr_alloc(mgl[nlev - 1].P.col, mgl[nlev - 1].P.row, mgl[nlev - 1].P.nnz, &Pt);
     dcsr_transz(&mgl[nlev - 1].P, NULL, &Pt);
 
     dCSRmat Ac_new;
     dcsr_rap(&Pt, &mgl[nlev - 1].A, &mgl[nlev - 1].P, &Ac_new);
-    fprintf(stderr, "done (%.3f s)\n", (double)(clock() - clk_rap) / CLOCKS_PER_SEC);
-    fflush(stderr);
 
     /* Schwarz smoother on this level, if requested */
     if (nlev - 1 < param->Schwarz_levels)
@@ -267,8 +212,6 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
     dcsr_free(&Pt);
 
     /* Symmetrize: Ac = (Ac + Ac') / 2 */
-    fprintf(stderr, "    symmetrize ... "); fflush(stderr);
-    clock_t clk_sym = clock();
     {
       dCSRmat Ac_t;
       dcsr_alloc(Ac_new.col, Ac_new.row, Ac_new.nnz, &Ac_t);
@@ -281,12 +224,6 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
       dcsr_free(&Ac_t);
       Ac_new = Ac_sum;
     }
-    fprintf(stderr, "done (%.3f s)\n", (double)(clock() - clk_sym) / CLOCKS_PER_SEC);
-    fflush(stderr);
-
-    fprintf(stderr, "  Level %lld: n = %lld, nnz = %lld (ratio %.2f)\n",
-            (long long)(nlev + 1), (long long)n_coarse, (long long)Ac_new.nnz,
-            (REAL)n_fine / n_coarse);
 
     /* Store coarse level */
     mgl[nlev].A = Ac_new;
@@ -302,16 +239,14 @@ void rs_amg_build_hierarchy(AMG_data* mgl, AMG_param* param, const dCSRmat* A) {
   /* levels with a Schwarz smoother (all levels that have a P) */
   mgl[0].Schwarz_levels = (param->Schwarz_levels > 0) ? MIN(param->Schwarz_levels, nlev - 1) : 0;
 
-  /* Coarsest-level solver: try ichol, fall back to direct if it fails */
   rs_level_aux* coarsest_aux = RS_AUX(mgl, nlev - 1);
   memset(&coarsest_aux->L_ichol, 0, sizeof(dCSRmat));
-  /* Coarsest-level solver: UMFPACK factorization (factorize once, solve many) */
-  memset(&coarsest_aux->L_ichol, 0, sizeof(dCSRmat));
-  coarsest_aux->Numeric = factorize_HAZ(&mgl[nlev - 1].A, param->is_sym, 0);
-  /* Store transpose for solve_HAZ */
-  dcsr_trans(&mgl[nlev - 1].A, &coarsest_aux->At_coarse);
-  fprintf(stderr, "RS hierarchy complete: %lld levels (coarsest: UMFPACK direct, n=%lld)\n\n",
-          (long long)nlev, (long long)mgl[nlev - 1].A.row);
+  if (param->coarse_solver != SOLVER_CG) {
+    /* direct: factorize once, solve many */
+    coarsest_aux->Numeric = factorize_HAZ(&mgl[nlev - 1].A, param->is_sym, 0);
+    /* Store transpose for solve_HAZ */
+    dcsr_trans(&mgl[nlev - 1].A, &coarsest_aux->At_coarse);
+  }
 }
 
 /* ======================================================================
@@ -327,11 +262,6 @@ void rs_amg_rebuild_values(AMG_data* mgl, AMG_param* param, const dCSRmat* A_new
   rs_level_aux* aux0 = RS_AUX(mgl, 0);
   if (aux0->l1_diag) { free(aux0->l1_diag); aux0->l1_diag = NULL; }
   compute_l1_diag(&mgl[0].A, &aux0->l1_diag);
-
-  fprintf(stderr,
-    "Rebuilding AMG values (reusing hierarchy structure)\n");
-  fprintf(stderr, "  Level 1: n = %lld, nnz = %lld\n", (long long)A_new->row,
-          (long long)A_new->nnz);
 
   for (INT k = 0; k < nlev - 1; k++) {
     rs_level_aux* cur_aux = RS_AUX(mgl, k);
@@ -377,9 +307,6 @@ void rs_amg_rebuild_values(AMG_data* mgl, AMG_param* param, const dCSRmat* A_new
       Ac_new = Ac_sum;
     }
 
-    fprintf(stderr, "  Level %lld: n = %lld, nnz = %lld\n",
-            (long long)(k + 2), (long long)Ac_new.row, (long long)Ac_new.nnz);
-
     /* Replace coarse level matrix */
     dcsr_free(&mgl[k + 1].A);
     mgl[k + 1].A = Ac_new;
@@ -389,14 +316,16 @@ void rs_amg_rebuild_values(AMG_data* mgl, AMG_param* param, const dCSRmat* A_new
   }
 
   /* Recompute coarsest-level solver */
+  mgl[0].diag_max = 0.0; /* recomputed by amg_coarse_itsolver */
   rs_level_aux* coarsest_aux = RS_AUX(mgl, nlev - 1);
   if (coarsest_aux->Numeric) {
     hazmath_free_numeric(&coarsest_aux->Numeric);
     dcsr_free(&coarsest_aux->At_coarse);
   }
-  coarsest_aux->Numeric = factorize_HAZ(&mgl[nlev - 1].A, param->is_sym, 0);
-  dcsr_trans(&mgl[nlev - 1].A, &coarsest_aux->At_coarse);
-  fprintf(stderr, "AMG values rebuilt: %lld levels\n", (long long)nlev);
+  if (param->coarse_solver != SOLVER_CG) {
+    coarsest_aux->Numeric = factorize_HAZ(&mgl[nlev - 1].A, param->is_sym, 0);
+    dcsr_trans(&mgl[nlev - 1].A, &coarsest_aux->At_coarse);
+  }
 }
 
 /* ====================================================================== */

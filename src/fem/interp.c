@@ -1680,6 +1680,74 @@ void get_Pigrad_H1toRT(dCSRmat* Pdiv, dCSRmat* Pcurl, dCSRmat* Curl,
   free(PcurlZ);
   free(PcurlX);
 }
+/***********************************************************************************************/
+
+/***********************************************************************************************/
+/*!
+ * \fn void get_rot_H1toRT_2D(dCSRmat* Curl, scomplex* sc)
+ *
+ * \brief Computes the rotated gradient (d/dy, -d/dx) from P1 to RT0 in 2D, for the
+ * HX preconditioner. For the edge from a to b (order of fem->f_v, as in rt0_basis)
+ * the dof is (phi(b)-phi(a))/|b-a|
+ *
+ * \param Curl 	     dCSRmat matrix (nface by number of vertices) (OUTPUT)
+ * \param sc           Mesh data
+ *
+ * \note 2D and RT0 only
+ *
+ */
+void get_rot_H1toRT_2D(dCSRmat* Curl, scomplex* sc) {
+  sc_fem* fem = sc->fem;
+  INT i, nface = fem->nface;
+  *Curl = dcsr_create(nface, fem->f_v->col, 2 * nface);
+  for (i = 0; i < nface; i++) {
+    INT* v = fem->f_v->JA + fem->f_v->IA[i];
+    REAL tx = sc->x[2 * v[1]] - sc->x[2 * v[0]];
+    REAL ty = sc->x[2 * v[1] + 1] - sc->x[2 * v[0] + 1];
+    REAL len = sqrt(tx * tx + ty * ty);
+    Curl->IA[i + 1] = 2 * (i + 1);
+    Curl->JA[2 * i] = v[0];
+    Curl->val[2 * i] = -1.0 / len;
+    Curl->JA[2 * i + 1] = v[1];
+    Curl->val[2 * i + 1] = 1.0 / len;
+  }
+}
+/***********************************************************************************************/
+
+/***********************************************************************************************/
+/*!
+ * \fn void get_Pigrad_H1toRT_2D(dCSRmat* Pdiv, scomplex* sc)
+ *
+ * \brief Computes the interpolation from vector P1 to RT0 in 2D, for the HX
+ * preconditioner. For the edge from a to b (order of fem->f_v, as in rt0_basis)
+ * the dof is n.(u(a)+u(b))/2, with n = (t2,-t1) and t = (b-a)/|b-a|
+ *
+ * \param Pdiv 	     dCSRmat matrix (nface by 2*number of vertices) (OUTPUT);
+ *                     component k at vertex j is column 2*j+k
+ * \param sc           Mesh data
+ *
+ * \note 2D and RT0 only
+ *
+ */
+void get_Pigrad_H1toRT_2D(dCSRmat* Pdiv, scomplex* sc) {
+  sc_fem* fem = sc->fem;
+  INT i, k, nface = fem->nface;
+  *Pdiv = dcsr_create(nface, 2 * fem->f_v->col, 4 * nface);
+  for (i = 0; i < nface; i++) {
+    INT* v = fem->f_v->JA + fem->f_v->IA[i];
+    REAL tx = sc->x[2 * v[1]] - sc->x[2 * v[0]];
+    REAL ty = sc->x[2 * v[1] + 1] - sc->x[2 * v[0] + 1];
+    REAL len = sqrt(tx * tx + ty * ty);
+    Pdiv->IA[i + 1] = 4 * (i + 1);
+    for (k = 0; k < 2; k++) {
+      Pdiv->JA[4 * i + 2 * k] = 2 * v[k];
+      Pdiv->val[4 * i + 2 * k] = 0.5 * ty / len;
+      Pdiv->JA[4 * i + 2 * k + 1] = 2 * v[k] + 1;
+      Pdiv->val[4 * i + 2 * k + 1] = -0.5 * tx / len;
+    }
+  }
+}
+/***********************************************************************************************/
 /* ProjectOut_Grad removed — was unused */
 /******************************************************************************/
 /*!

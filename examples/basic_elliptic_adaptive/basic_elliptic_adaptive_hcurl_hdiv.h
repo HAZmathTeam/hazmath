@@ -384,8 +384,7 @@ static void run_hcurl_hdiv(scomplex* sc, input_param* inparam, INT fet, INT prob
     INT iter;
     /* the HX (curl) preconditioner does not converge on very coarse 2D
        meshes (a few hundred dofs); small systems go to the direct solver.
-       The HX (div) operators (get_curl_NedtoRT, get_Pigrad_H1toRT) are 3D
-       only, so RT0 in 2D also uses the direct solver. */
+       RT0 in 2D also uses the direct solver. */
     if (direct || ndof < 10000 || (fet == 30 && dim == 2)) {
       iter = directsolve_HAZ(&A, &b, &u, 0);
     } else if (fet == 20) {

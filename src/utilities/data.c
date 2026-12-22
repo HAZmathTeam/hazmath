@@ -371,8 +371,23 @@ static void hx_free_matrix(dCSRmat *M)
 static void hx_free_amg(AMG_data *mgl, AMG_param *param)
 {
     if (mgl == NULL) return;
+    if (mgl[0].wdata != NULL) { // classical AMG, from rs_amg_build_hierarchy
+        dvec_free(&mgl[0].b);
+        dvec_free(&mgl[0].x);
+        rs_amg_free(mgl); // frees mgl as well
+        return;
+    }
     amg_data_free(mgl, param);
     free(mgl);
+}
+
+static void hx_free_comp(HX_comp_data *comp, AMG_param *param)
+{
+    INT k;
+    if (comp == NULL) return;
+    for (k = 0; k < comp->dim; ++k) hx_free_amg(comp->mgl[k], param);
+    free(comp->mgl);
+    free(comp);
 }
 
 static void hx_curl_data_free_all(HX_curl_data *d)
@@ -387,6 +402,7 @@ static void hx_curl_data_free_all(HX_curl_data *d)
     hx_free_matrix(d->A_grad);
 
     hx_free_amg(d->mgl_vgrad, d->amgparam_vgrad);
+    hx_free_comp(d->comp_vgrad, d->amgparam_vgrad);
     hx_free_amg(d->mgl_grad, d->amgparam_grad);
     free(d->amgparam_vgrad);
     if (d->amgparam_grad != d->amgparam_vgrad) free(d->amgparam_grad);
@@ -413,7 +429,9 @@ static void hx_div_data_free_all(HX_div_data *d)
     hx_free_matrix(d->A_grad);  // 2D only
 
     hx_free_amg(d->mgl_curlgrad, d->amgparam_curlgrad);  // 3D only
+    hx_free_comp(d->comp_curlgrad, d->amgparam_curlgrad);
     hx_free_amg(d->mgl_divgrad, d->amgparam_divgrad);
+    hx_free_comp(d->comp_divgrad, d->amgparam_divgrad);
     hx_free_amg(d->mgl_grad, d->amgparam_grad);  // 2D only
 
     // free each distinct parameter copy once
@@ -452,6 +470,7 @@ void HX_curl_data_null (HX_curl_data *hxcurldata)
 
     hxcurldata->amgparam_vgrad  = NULL;
     hxcurldata->mgl_vgrad       = NULL;
+    hxcurldata->comp_vgrad      = NULL;
 
     hxcurldata->Grad            = NULL;
     hxcurldata->Gradt           = NULL;
@@ -530,8 +549,10 @@ void HX_div_data_null (HX_div_data *hxdivdata)
 
     hxdivdata->amgparam_curlgrad  = NULL;
     hxdivdata->mgl_curlgrad       = NULL;
+    hxdivdata->comp_curlgrad      = NULL;
     hxdivdata->amgparam_divgrad  = NULL;
     hxdivdata->mgl_divgrad       = NULL;
+    hxdivdata->comp_divgrad      = NULL;
 
     hxdivdata->Curl            = NULL;
     hxdivdata->Curlt           = NULL;

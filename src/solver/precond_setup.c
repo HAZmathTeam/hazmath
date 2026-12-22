@@ -53,15 +53,96 @@ static INT amg_setup_by_type(AMG_data *mgl, AMG_param *amgparam)
  * \brief Copy A to the finest level of a new AMG hierarchy and set it up
  *
  * \note the hierarchy is returned also when the setup fails (*status < 0)
+ * \note AMG_type C_AMG: classical AMG, freed with rs_amg_free
  */
 static AMG_data *amg_hierarchy(dCSRmat *A, AMG_param *amgparam, INT *status)
 {
     AMG_data *mgl = amg_data_create(amgparam->max_levels);
+    if (amgparam->AMG_type == C_AMG) {
+        mgl[0].b = dvec_create(A->row);
+        mgl[0].x = dvec_create(A->col);
+        rs_amg_build_hierarchy(mgl, amgparam, A); // copies A
+        *status = SUCCESS;
+        return mgl;
+    }
     mgl[0].A = dcsr_create(A->row, A->col, A->nnz); dcsr_cp(A, &mgl[0].A);
     mgl[0].b = dvec_create(A->row);
     mgl[0].x = dvec_create(A->col);
     *status = amg_setup_by_type(mgl, amgparam);
     return mgl;
+}
+
+/**
+ * \fn static HX_comp_data *hx_comp_hierarchies(dCSRmat *A, const INT dim,
+ *                                              AMG_param *amgparam, INT *status)
+ * \brief AMG hierarchies for the diagonal blocks A_kk, k = 0,...,dim-1, of a
+ *        vector P1 matrix A: A_kk couples component k with itself
+ *
+ * \note component k at node j has number j*dim + k
+ * \note what was built is returned also when a setup fails (*status < 0)
+ *
+ * See Kolev and Vassilevski, Parallel auxiliary space AMG for H(curl) problems,
+ * J. Comput. Math. 27 (2009), and the H(div) paper, SIAM J. Sci. Comput. 34 (2012).
+ */
+static HX_comp_data *hx_comp_hierarchies(dCSRmat *A, const INT dim, AMG_param *amgparam, INT *status)
+{
+    const INT n = A->row/dim;
+    INT i, k, l, nnz;
+
+    HX_comp_data *comp = (HX_comp_data*)calloc(1, sizeof(HX_comp_data));
+    comp->dim = dim;
+    comp->mgl = (AMG_data**)calloc(dim, sizeof(AMG_data*));
+
+    for (k=0; k<dim; ++k) {
+        nnz = 0;
+        for (i=0; i<n; ++i)
+            for (l=A->IA[i*dim+k]; l<A->IA[i*dim+k+1]; ++l)
+                if (A->JA[l]%dim == k) nnz++;
+        dCSRmat Ak = dcsr_create(n, n, nnz);
+        nnz = 0;
+        for (i=0; i<n; ++i) {
+            for (l=A->IA[i*dim+k]; l<A->IA[i*dim+k+1]; ++l) {
+                if (A->JA[l]%dim == k) {
+                    Ak.JA[nnz] = A->JA[l]/dim;
+                    Ak.val[nnz++] = A->val[l];
+                }
+            }
+            Ak.IA[i+1] = nnz;
+        }
+        comp->mgl[k] = amg_hierarchy(&Ak, amgparam, status);
+        dcsr_free(&Ak);
+        if (*status < 0) break;
+    }
+    return comp;
+}
+
+/**
+ * \fn static void hx_vector_setup(dCSRmat *A, const INT dim, AMG_param *amgparam,
+ *                                 AMG_data **mgl, HX_comp_data **comp, INT *status)
+ * \brief AMG for a vector P1 matrix in the HX preconditioners: one hierarchy for
+ *        each component, or one for the whole matrix when dim is 1
+ */
+static void hx_vector_setup(dCSRmat *A, const INT dim, AMG_param *amgparam,
+                            AMG_data **mgl, HX_comp_data **comp, INT *status)
+{
+    if (dim > 1) *comp = hx_comp_hierarchies(A, dim, amgparam, status);
+    else *mgl = amg_hierarchy(A, amgparam, status);
+}
+
+/**
+ * \fn static AMG_param *hx_amg_param(AMG_param *amgparam)
+ * \brief Copy of the AMG parameters for the HX preconditioners
+ *
+ * \note The inner matrices are singular, so the coarsest level always uses CG
+ *       with symmetric Gauss-Seidel, never the direct solver.
+ */
+static AMG_param *hx_amg_param(AMG_param *amgparam)
+{
+    AMG_param *p = (AMG_param*)malloc(sizeof(AMG_param));
+    param_amg_init(p);
+    param_amg_cp(amgparam, p);
+    p->coarse_solver = SOLVER_CG;
+    return p;
 }
 
 /**
@@ -496,11 +577,13 @@ precond* create_precond_ra(dCSRmat *A,
  * \brief Set up the HX preconditioner for H(curl)
  *
  * \param Acurl        Pointer to the matrix (copied)
- * \param Pcurl        Pointer to the interpolation from vector P1 (copied)
+ * \param Pcurl        Pointer to the interpolation from vector P1 (copied);
+ *                     component k at node j is column j*dim + k
  * \param Grad         Pointer to the discrete gradient (copied)
  * \param prectype     PREC_HX_CURL_M: multiplicative; otherwise additive
  * \param smooth_iter  Number of smoothing steps
- * \param amgparam     Pointer to the AMG parameters, used as they are
+ * \param amgparam     Pointer to the AMG parameters (not changed); coarse_solver is
+ *                     not used, see hx_amg_param
  *
  * \return  Preconditioner, freed with free_precond_hxcurl; NULL if the AMG setup fails
  *
@@ -523,6 +606,11 @@ precond* precond_hxcurl_setup(dCSRmat *Acurl,
     HX_curl_data *pcdata = (HX_curl_data*)calloc(1, sizeof(HX_curl_data));
     pc->data = pcdata;
 
+    // its own copy of the parameters
+    AMG_param *amgparam2 = hx_amg_param(amgparam);
+    pcdata->amgparam_vgrad = amgparam2;
+    pcdata->amgparam_grad = amgparam2;
+
     /*------------------------*/
     /* setup vector Laplacian */
     /*------------------------*/
@@ -531,7 +619,10 @@ precond* precond_hxcurl_setup(dCSRmat *Acurl,
     pcdata->A_vgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
     dcsr_rap(pcdata->Pt_curl, Acurl, Pcurl, pcdata->A_vgrad);
 
-    pcdata->mgl_vgrad = amg_hierarchy(pcdata->A_vgrad, amgparam, &status);
+    // number of components
+    const INT dim = (Grad->col > 0 && Pcurl->col%Grad->col == 0) ? Pcurl->col/Grad->col : 1;
+    hx_vector_setup(pcdata->A_vgrad, dim, amgparam2,
+                    &pcdata->mgl_vgrad, &pcdata->comp_vgrad, &status);
     if (status < 0) {
         fprintf(stdout,"Unsuccessful AMG setup for vector Laplacian with status = %lld\n", (long long )status);
         free_precond_hxcurl(pc);
@@ -546,7 +637,7 @@ precond* precond_hxcurl_setup(dCSRmat *Acurl,
     pcdata->A_grad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
     dcsr_rap(pcdata->Gradt, Acurl, Grad, pcdata->A_grad);
 
-    pcdata->mgl_grad = amg_hierarchy(pcdata->A_grad, amgparam, &status);
+    pcdata->mgl_grad = amg_hierarchy(pcdata->A_grad, amgparam2, &status);
     if (status < 0) {
         fprintf(stdout,"Unsuccessful AMG setup for scalar Laplacian with status = %lld\n", (long long )status);
         free_precond_hxcurl(pc);
@@ -554,13 +645,7 @@ precond* precond_hxcurl_setup(dCSRmat *Acurl,
     }
 
     /*------------------------*/
-    // setup preconditioner, with its own copy of the parameters
-    AMG_param *amgparam2 = (AMG_param*)malloc(sizeof(AMG_param));
-    param_amg_init(amgparam2);
-    param_amg_cp(amgparam, amgparam2);
-    pcdata->amgparam_vgrad = amgparam2;
-    pcdata->amgparam_grad = amgparam2;
-
+    // setup preconditioner
     pcdata->smooth_type = 1;
     pcdata->smooth_iter = smooth_iter;
 
@@ -581,8 +666,7 @@ precond* precond_hxcurl_setup(dCSRmat *Acurl,
 }
 
 /**
- * \brief precond_hxcurl_setup with one smoothing step and always the iterative solver
- * on the coarsest grid; the caller's parameters are not changed.
+ * \brief precond_hxcurl_setup with one smoothing step.
  *
  * \author Ana Budisa
  */
@@ -597,9 +681,7 @@ precond* create_precond_hxcurl(dCSRmat *Acurl,
         fprintf(stderr, "%s: the AMLI cycle is not supported by the HX preconditioners\n", __FUNCTION__);
         return NULL;
     }
-    AMG_param amgparam_local = *amgparam;
-    amgparam_local.coarse_solver = 0;
-    return precond_hxcurl_setup(Acurl, Pcurl, Grad, prectype, 1, &amgparam_local);
+    return precond_hxcurl_setup(Acurl, Pcurl, Grad, prectype, 1, amgparam);
 }
 
 /**
@@ -609,12 +691,14 @@ precond* create_precond_hxcurl(dCSRmat *Acurl,
  * \brief Set up the HX preconditioner for H(div), in 3D and in 2D
  *
  * \param Adiv         Pointer to the matrix (copied)
- * \param P_div        Pointer to the interpolation from vector P1 to H(div) (copied)
+ * \param P_div        Pointer to the interpolation from vector P1 to H(div) (copied);
+ *                     component k at node j is column j*dim + k, also in P_curl
  * \param Curl         Pointer to the discrete curl (copied)
  * \param P_curl       Pointer to the interpolation from vector P1 to H(curl) (copied); NULL in 2D
  * \param prectype     PREC_HX_DIV_M: multiplicative; otherwise additive
  * \param smooth_iter  Number of smoothing steps
- * \param amgparam     Pointer to the AMG parameters, used as they are
+ * \param amgparam     Pointer to the AMG parameters (not changed); coarse_solver is
+ *                     not used, see hx_amg_param
  *
  * \return  Preconditioner, freed with free_precond_hxdiv; NULL if the AMG setup fails
  *
@@ -639,6 +723,17 @@ precond* precond_hxdiv_setup(dCSRmat *Adiv,
     HX_div_data *pcdata = (HX_div_data*)calloc(1, sizeof(HX_div_data));
     pc->data = pcdata;
 
+    // its own copy of the parameters
+    AMG_param *amgparam2 = hx_amg_param(amgparam);
+    pcdata->amgparam_curlgrad = amgparam2;
+    pcdata->amgparam_divgrad = amgparam2;
+    pcdata->amgparam_grad = amgparam2;
+
+    // number of components
+    INT dim = 1;
+    if (P_curl) { if (P_div->col%3 == 0) dim = 3; }
+    else if (Curl->col > 0 && P_div->col%Curl->col == 0) dim = P_div->col/Curl->col;
+
     pcdata->Pt_div = (dCSRmat*)calloc(1, sizeof(dCSRmat));
     dcsr_trans(P_div, pcdata->Pt_div);
     pcdata->Curlt = (dCSRmat*)calloc(1, sizeof(dCSRmat));
@@ -650,7 +745,7 @@ precond* precond_hxdiv_setup(dCSRmat *Adiv,
     {
         pcdata->A_grad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
         dcsr_rap(pcdata->Curlt, Adiv, Curl, pcdata->A_grad);
-        pcdata->mgl_grad = amg_hierarchy(pcdata->A_grad, amgparam, &status);
+        pcdata->mgl_grad = amg_hierarchy(pcdata->A_grad, amgparam2, &status);
     }
     else // 3D: vector Laplacian of the curl part
     {
@@ -660,7 +755,8 @@ precond* precond_hxdiv_setup(dCSRmat *Adiv,
         dcsr_rap(pcdata->Curlt, Adiv, Curl, pcdata->A_curl);
         pcdata->A_curlgrad = (dCSRmat*)calloc(1, sizeof(dCSRmat));
         dcsr_rap(pcdata->Pt_curl, pcdata->A_curl, P_curl, pcdata->A_curlgrad);
-        pcdata->mgl_curlgrad = amg_hierarchy(pcdata->A_curlgrad, amgparam, &status);
+        hx_vector_setup(pcdata->A_curlgrad, dim, amgparam2,
+                        &pcdata->mgl_curlgrad, &pcdata->comp_curlgrad, &status);
         nw += 2*pcdata->A_curl->row;
     }
     if (status < 0) {
@@ -671,7 +767,8 @@ precond* precond_hxdiv_setup(dCSRmat *Adiv,
     }
 
     // vector Laplacian of the div part
-    pcdata->mgl_divgrad = amg_hierarchy(pcdata->A_divgrad, amgparam, &status);
+    hx_vector_setup(pcdata->A_divgrad, dim, amgparam2,
+                    &pcdata->mgl_divgrad, &pcdata->comp_divgrad, &status);
     if (status < 0) {
         fprintf(stdout,"Unsuccessful AMG setup for divgrad Laplacian with status = %lld\n", (long long )status);
         free_precond_hxdiv(pc);
@@ -679,14 +776,7 @@ precond* precond_hxdiv_setup(dCSRmat *Adiv,
     }
 
     /*------------------------*/
-    // setup preconditioner, with its own copy of the parameters
-    AMG_param *amgparam2 = (AMG_param*)malloc(sizeof(AMG_param));
-    param_amg_init(amgparam2);
-    param_amg_cp(amgparam, amgparam2);
-    pcdata->amgparam_curlgrad = amgparam2;
-    pcdata->amgparam_divgrad = amgparam2;
-    pcdata->amgparam_grad = amgparam2;
-
+    // setup preconditioner
     pcdata->smooth_type = 1;
     pcdata->smooth_iter = smooth_iter;
 
@@ -715,8 +805,7 @@ precond* precond_hxdiv_setup(dCSRmat *Adiv,
 }
 
 /**
- * \brief precond_hxdiv_setup with one smoothing step and always the iterative solver
- * on the coarsest grid; the caller's parameters are not changed.
+ * \brief precond_hxdiv_setup with one smoothing step.
  *
  * \author Ana Budisa
  */
@@ -732,9 +821,7 @@ precond* create_precond_hxdiv_3D(dCSRmat *Adiv,
         fprintf(stderr, "%s: the AMLI cycle is not supported by the HX preconditioners\n", __FUNCTION__);
         return NULL;
     }
-    AMG_param amgparam_local = *amgparam;
-    amgparam_local.coarse_solver = 0;
-    return precond_hxdiv_setup(Adiv, P_div, Curl, P_curl, prectype, 1, &amgparam_local);
+    return precond_hxdiv_setup(Adiv, P_div, Curl, P_curl, prectype, 1, amgparam);
 }
 
 /**
@@ -753,9 +840,7 @@ precond* create_precond_hxdiv_2D(dCSRmat *Adiv,
         fprintf(stderr, "%s: the AMLI cycle is not supported by the HX preconditioners\n", __FUNCTION__);
         return NULL;
     }
-    AMG_param amgparam_local = *amgparam;
-    amgparam_local.coarse_solver = 0;
-    return precond_hxdiv_setup(Adiv, P_div, Curl, NULL, prectype, 1, &amgparam_local);
+    return precond_hxdiv_setup(Adiv, P_div, Curl, NULL, prectype, 1, amgparam);
 }
 
 /* Free a whole preconditioner made by create_precond_amg, create_precond_famg

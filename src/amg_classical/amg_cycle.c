@@ -6,16 +6,19 @@
  *
  * Smoothers: L1-Jacobi (default), Gauss-Seidel, CF-ordered GS, damped Jacobi.
  * Uses HAZmath smoother functions where possible.
- * Coarsest level solved by ichol-PCG.
+ * Coarsest level: CG with symmetric Gauss-Seidel (amg_coarse_itsolver) if
+ * param->coarse_solver is SOLVER_CG, otherwise direct.
  */
 #include "hazmath.h"
 
-/* Coarsest-level solve using pre-factorized UMFPACK */
-static void coarse_solve(dCSRmat* A, const REAL* b, REAL* x,
-                         rs_level_aux* aux, INT n) {
+/* Coarsest-level solve: iterative, or direct (pre-factorized if possible) */
+static void coarse_solve(AMG_data* mgl, dCSRmat* A, const REAL* b, REAL* x,
+                         rs_level_aux* aux, AMG_param* param, INT n) {
   dvector bv = {n, (REAL*)b};
   dvector uv = {n, x};
-  if (aux->Numeric) {
+  if (param->coarse_solver == SOLVER_CG) {
+    amg_coarse_itsolver(mgl, A, &bv, &uv, param->tol * 1e-2, param->print_level);
+  } else if (aux->Numeric) {
     hazmath_solve(&aux->At_coarse, &bv, &uv, aux->Numeric, 0);
   } else {
     // directsolve_HAZ returns its error code; this void cycle cannot pass
@@ -179,7 +182,7 @@ static void backslash_rec(AMG_data* mgl, AMG_param* param, INT lev,
   INT n = mgl[lev].A.row;
 
   if (lev == nlev - 1) {
-    coarse_solve(&mgl[lev].A, b, x, RS_AUX(mgl, lev), n);
+    coarse_solve(mgl, &mgl[lev].A, b, x, RS_AUX(mgl, lev), param, n);
     return;
   }
 
@@ -227,7 +230,7 @@ static void fwdslash_rec(AMG_data* mgl, AMG_param* param, INT lev,
   INT n = mgl[lev].A.row;
 
   if (lev == nlev - 1) {
-    coarse_solve(&mgl[lev].A, b, x, RS_AUX(mgl, lev), n);
+    coarse_solve(mgl, &mgl[lev].A, b, x, RS_AUX(mgl, lev), param, n);
     return;
   }
 

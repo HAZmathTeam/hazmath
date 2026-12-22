@@ -405,11 +405,12 @@ void rs_standard_interpolation_values(const dCSRmat* A,
 
       REAL a_ik = A->val[k];
 
-      /* denominator: sum_{l in C_i} a_{kk,l} */
+      /* denominator: sum_{l in C_i} a_{kk,l}, only the negative entries, so
+       * that it cannot vanish by cancellation */
       REAL denom = 0.0;
       for (INT ll = A->IA[kk]; ll < A->IA[kk + 1]; ll++) {
         INT m = A->JA[ll];
-        if (cf[m] == RS_C_PT && is_strong[m] == i)
+        if (cf[m] == RS_C_PT && is_strong[m] == i && A->val[ll] < 0.0)
           denom += A->val[ll];
       }
 
@@ -418,7 +419,7 @@ void rs_standard_interpolation_values(const dCSRmat* A,
       } else {
         for (INT ll = A->IA[kk]; ll < A->IA[kk + 1]; ll++) {
           INT m = A->JA[ll];
-          if (cf[m] == RS_C_PT && is_strong[m] == i)
+          if (cf[m] == RS_C_PT && is_strong[m] == i && A->val[ll] < 0.0)
             P->val[pos[m]] += a_ik * A->val[ll] / denom;
         }
       }
