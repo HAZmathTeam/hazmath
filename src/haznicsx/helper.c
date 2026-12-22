@@ -2162,7 +2162,7 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
     // interface dofs (global indexing), if there are any; the dofs that are in
     // none of these blocks become blocks of size 1. This has to be after the
     // AMG setup, which would overwrite it.
-    if(interface_dofs && mgl[0].num_levels > 1 && mgl[0].Schwarz_levels > 0) {
+    if(interface_dofs && interface_dofs->row > 0 && mgl[0].num_levels > 1 && mgl[0].Schwarz_levels > 0) {
         Schwarz_param schwarz_param;
         param_Schwarz_init(&schwarz_param);
         param_amg_to_schwarz(&schwarz_param, amgparam);

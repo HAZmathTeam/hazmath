@@ -18,9 +18,7 @@ INT solver_xd_1d(const char* finput_solver, const char* dir_matrices) {
   input_param inparam;
   dCSRmat A; //
   dvector b, x;
-  ivector* idofs = malloc(1 * sizeof(ivector));
-  idofs->row = 0;
-  idofs->val = NULL;
+  ivector* idofs = NULL;  // made by read_and_setup_blk
   //
   read_and_setup_blk(finput_solver, dir_matrices, &inparam, &A, &b, &x, &idofs);
   //
@@ -54,6 +52,8 @@ INT solver_xd_1d(const char* finput_solver, const char* dir_matrices) {
   dvec_free(&b);
   dvec_free(&x);
   dcsr_free(&A);
+  ivec_free(idofs);
+  free(idofs);
   return 0;
 }
 /*******************************************************************/

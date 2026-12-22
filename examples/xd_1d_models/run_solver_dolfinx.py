@@ -14,7 +14,7 @@ exact solution is u = cos(pi*(x+y)), p = sin(pi*(x-y)).
 
 The preconditioner is AMG for the whole matrix with an overlapping Schwarz
 smoother on the finest level. Its blocks are around a maximal independent set
-of all unknowns, as in run_solver.py, or around the unknowns of p. The AMG
+of all unknowns, or around the unknowns of p, as in run_solver.py. The AMG
 parameters are the ones in input/solver.input.
 
 Serial only: hazmath gets the whole matrix in CSR format.

@@ -5483,21 +5483,6 @@ INT linear_solver_dcsr_krylov_metric_amg(dCSRmat *A,
     mgl[0].A = dcsr_create(m, n, nnz); dcsr_cp(A, &mgl[0].A);
     mgl[0].b = dvec_create(n); mgl[0].x = dvec_create(n);
 
-    // set up the Schwarz smoother for the interface block
-    Schwarz_param schwarz_param;
-    param_Schwarz_init(&schwarz_param);
-    param_amg_to_schwarz(&schwarz_param, amgparam);
-    schwarz_data_init(&(mgl->Schwarz));
-    mgl->Schwarz.A = dcsr_sympat(A);
-    mgl->Schwarz_levels = amgparam->Schwarz_levels;
-    // Schwarz seeds are the interface dofs from the second subdomain (with a global indexing)
-    // or NULL (means to use MIS on all dofs)
-    if(!interface_dofs) {
-        fprintf(stderr,"\n%%%%%% *** HAZMATH WARNING*** Schwarz seeds not provided in function=%s \n%%%%%% Using MIS on all DOFs instead.", \
-        __FUNCTION__); fflush(stdout);
-    }
-    Schwarz_setup(&(mgl->Schwarz), &schwarz_param, interface_dofs);
-
     // setup preconditioner
     switch (amgparam->AMG_type) {
 
@@ -5521,6 +5506,22 @@ INT linear_solver_dcsr_krylov_metric_amg(dCSRmat *A,
     if (status < 0) {
         printf("### HAZMATH ERROR: Unsuccessful AMG setup in [%s]\n", __FUNCTION__);
         return status;
+    }
+
+    // The AMG setup above makes the Schwarz smoother of the finest level with
+    // blocks around a MIS of all dofs. Replace it by blocks around the
+    // interface dofs (global indexing), if there are any; the dofs that are in
+    // none of these blocks become blocks of size 1. This has to be after the
+    // AMG setup, which would overwrite it.
+    if(interface_dofs && interface_dofs->row > 0 && mgl[0].num_levels > 1 && mgl[0].Schwarz_levels > 0) {
+        Schwarz_param schwarz_param;
+        param_Schwarz_init(&schwarz_param);
+        param_amg_to_schwarz(&schwarz_param, amgparam);
+        schwarz_data_free(&(mgl[0].Schwarz));
+        schwarz_data_init(&(mgl[0].Schwarz));
+        mgl[0].Schwarz.A = dcsr_sympat(A);
+        Schwarz_setup(&(mgl[0].Schwarz), &schwarz_param, interface_dofs);
+        mgl[0].Schwarz.swzparam = NULL; // schwarz_param is local
     }
 
     // setup preconditioner

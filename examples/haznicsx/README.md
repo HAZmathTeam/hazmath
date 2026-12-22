@@ -58,14 +58,13 @@ The library tests of haznicsx are in `python/tests` (`python3 -m pytest python/t
 
 ### The older version with SWIG and FEniCS
 Up to December 2026 HAZmath had a SWIG module, `haznics`, and these demos used
-it with legacy FEniCS and cbc.block. The last version with those demos is commit
-`fd00b11f` (2026-12-01). To get it in a separate directory:
+it with legacy FEniCS and cbc.block. That version is in the branch
+`haznics-swig`. To get it in a separate directory:
 ```
-git clone https://github.com/HAZmathTeam/hazmath.git hazmath-swig
+git clone -b haznics-swig https://github.com/HAZmathTeam/hazmath.git hazmath-swig
 cd hazmath-swig
-git checkout fd00b11f
 ```
-(or, in a clone you already have, `git worktree add ../hazmath-swig fd00b11f`.)
+(or, in a clone you already have, `git worktree add ../hazmath-swig haznics-swig`.)
 
 It needs SWIG >= 4.0, CMake, a C and a Fortran compiler, the Python headers and
 numpy, SuiteSparse and LAPACK. Build and check the module, from `hazmath-swig`:
@@ -76,7 +75,7 @@ PYTHONPATH=swig_files python3 -c "import haznics; print(haznics.__file__)"
 ```
 The demos are in `examples/haznics` of that version. They also need
 [FEniCS 2019.1](https://fenicsproject.org/download/archive/),
-[cbc.block](https://bitbucket.org/fenics-apps/cbc.block/) and
+[cbc.block](https://github.com/blocknics/cbc.block) and
 [FEniCS_ii](https://github.com/MiroK/fenics_ii). The script
 `examples/haznics/install_haznics.sh` installs them (read it first), and
 `examples/haznics/README.md` there has the details. Then, in bash:
