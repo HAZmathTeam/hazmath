@@ -118,6 +118,9 @@ void ni_refine_mesh(nested_it* ni) {
     break;
   }
 
+  // Free the FEM data of the previous mesh; it is built again after the refinement
+  sc_free_fem_data(sc);
+
   // Refine the grid once based on who's marked and convert to a mesh again
   refine(1, sc, &marked);
   scfinalize_nofree(sc, (INT )1);
