@@ -124,7 +124,7 @@ right-hand sides. The Nedelec and Raviart-Thomas matrices are computed exactly.
 | `ae_max_dofs{N}` | stop after the first mesh with more than `N` dofs |
 | `ae_eps{e}`, `ae_kappa{k}` | `FE_type` 20, 30: the coefficients |
 | `ae_dump_meshes{0/1}` | 1: write `output/mesh_stage_XXX.vtu` at every stage |
-| `ae_dgs_coloring{0/1}` | 1: geometry-aware vertex coloring of the initial mesh for the DGS bisection |
+| `ae_dgs_coloring{0/1/2}` | bisection: 0 = DGS, greedy vertex coloring; 1 = DGS, vertex coloring using the edge lengths (used if the entry is missing); 2 = always the longest edge |
 
 ## Output
 

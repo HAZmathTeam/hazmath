@@ -87,8 +87,14 @@ resulting mesh is conforming. Works in any spatial dimension.
 **DGS bisection** (`refinement_type{0}`).
 Newest-vertex bisection using the generalized vertex coloring of
 [Diening, Gehring, Storn 2025]. On the initial mesh, vertices are
-colored with N+1 greedy colors and each simplex is reordered by
-decreasing vertex generation number. Bisection splits a simplex
+colored with N+1 colors and each simplex is reordered by
+decreasing vertex generation number. By default the coloring uses the
+edge lengths (`dgs_init_geometric()`), so that as many initial simplices as
+it can achieve are bisected first at their longest edge. Setting
+`sc->bisection_type` before the first `refine()` selects
+`BISECT_DGS_GREEDY` (greedy coloring) or `BISECT_LONGEST_EDGE` (every
+simplex is bisected at its longest edge, without a coloring) instead of the
+default `BISECT_DGS_LENGTH`. Bisection splits a simplex
 into two children across its tagged edge (determined by Algorithm 4
 of [DGS 2025]). Conforming closure propagates bisections to
 neighbors sharing the tagged edge. Works for any conforming initial
@@ -220,7 +226,7 @@ DOI: [10.1007/s002110050477](https://doi.org/10.1007/s002110050477)
 
 [DGS 2025] L. Diening, L. Gehring, J. Storn, *Adaptive Mesh Refinement
 for Arbitrary Initial Triangulations*, Found. Comput. Math., 2025.
-DOI: [10.1007/s10208-024-09642-1](https://doi.org/10.1007/s10208-024-09642-1)
+DOI: [10.1007/s10208-025-09698-7](https://doi.org/10.1007/s10208-025-09698-7)
 
 [Freudenthal 1942] H. Freudenthal, *Simplizialzerlegungen von
 beschrankter Flachheit*, Ann. of Math., 43(3):580-582, 1942.

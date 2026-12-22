@@ -226,6 +226,7 @@ scomplex* haz_scomplex_init(const INT n, INT ns, INT nv, const INT nbig) {
   //////////////////////////////////////
   sc->nv = nv;
   sc->ns = ns;
+  sc->bisection_type = BISECT_DGS_LENGTH;
   sc->bndry_cc = 1;  // one connected component on the boundary for now.
   sc->cc = 1;        // one connected component in the bulk for now.
   // NULL pointers for the rest
@@ -282,6 +283,7 @@ scomplex haz_scomplex_null(const INT n, const INT nbig) {
   if (sc.nbig <= 0) sc.nbig = n;
   INT n1 = sc.dim + 1, j;
   sc.level = 0;
+  sc.bisection_type = BISECT_DGS_LENGTH;
   sc.ref_type = 0;
   sc.print_level = 0;
   sc.factorial = 1.;
@@ -343,6 +345,7 @@ scomplex haz_scomplex_null(const INT n, const INT nbig) {
 void haz_scomplex_init_part(scomplex* sc) {
   INT nv = sc->nv, ns = sc->ns, n1 = sc->dim + 1, i, j;
   sc->level = 0;
+  sc->bisection_type = BISECT_DGS_LENGTH;
   sc->ref_type = 0;
   sc->print_level = 0;
   sc->factorial = 1.;

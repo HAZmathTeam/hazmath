@@ -177,7 +177,7 @@ INT haz_add_simplex(INT is, scomplex* sc, REAL* xnew, INT* pv, INT ibnew,
  * \brief Generalized coloring with N+1 colors (Algorithm 2 from
  *        Diening, Gehring, Storn, "Adaptive Mesh Refinement for
  *        Arbitrary Initial Triangulations", Found. Comput. Math.,
- *        2025, DOI: 10.1007/s10208-024-09642-1).
+ *        2025, DOI: 10.1007/s10208-025-09698-7).
  *
  *        Assigns to each vertex the smallest color not already
  *        attained by a neighboring vertex. The number of colors N+1
@@ -260,7 +260,7 @@ static INT set_color(scomplex* sc, INT* color) {
  *        (Definition 2 from Diening, Gehring, Storn, "Adaptive Mesh
  *        Refinement for Arbitrary Initial Triangulations",
  *        Found. Comput. Math., 2025,
- *        DOI: 10.1007/s10208-024-09642-1).
+ *        DOI: 10.1007/s10208-025-09698-7).
  *
  *        For each initial simplex T with vertices v0,...,vn, we sort
  *        the vertices so that c(v_j) < c(v_{j+1}) for all j.  Then
@@ -543,8 +543,10 @@ static void dgs_best_permutation(const scomplex* sc, const INT* color, const INT
  *        given to the pair of color classes joined by the most longest
  *        edges. Otherwise the band heuristic is compared with the default
  *        greedy coloring and the one with more simplices bisected first at
- *        their longest edge is kept. Call before the first refine(); refine
- *        then skips its own coloring. Not calling it leaves the default.
+ *        their longest edge is kept. refine() calls it on the initial mesh
+ *        when sc->bisection_type is BISECT_DGS_LENGTH (the default); it may
+ *        also be called before the first refine(), which then skips its own
+ *        coloring.
  *
  * \param sc            I/O: initial simplicial complex (level 0)
  * \param nlong         O: number of simplices whose first bisection edge
@@ -674,10 +676,16 @@ static inline INT dgs_lvl_N(INT gen, INT N) {
  * \brief Get the bisection edge of simplex is using Algorithm 4.
  *        Simplex vertices must be sorted by DECREASING gen_N.
  *        Returns the two vertex indices (v_a, v_b) of the bse.
+ *        For BISECT_LONGEST_EDGE this is the longest edge, and gen_N is
+ *        not used.
  */
 static void dgs_get_bse(scomplex* sc, INT is, INT *va_out, INT *vb_out) {
   INT dim = sc->dim, n1 = dim + 1, N = sc->dgs_N;
   INT *el = sc->nodes + is * n1;
+  if (sc->bisection_type == BISECT_LONGEST_EDGE) {
+    dgs_longest_edge(sc, el, va_out, vb_out);
+    return;
+  }
   INT vm = el[dim], vm1 = el[dim - 1];
   INT lvl_m = dgs_lvl_N(sc->gen_N[vm], N);
   INT lvl_m1 = dgs_lvl_N(sc->gen_N[vm1], N);
@@ -691,29 +699,48 @@ static void dgs_get_bse(scomplex* sc, INT is, INT *va_out, INT *vb_out) {
   }
 }
 /**********************************************************************/
+/* Sort the vertices of a simplex by decreasing gen_N. Nothing to do for
+   BISECT_LONGEST_EDGE, which does not use the order of the vertices. */
+static void dgs_sort_vertices(const scomplex* sc, INT* c) {
+  INT n1 = sc->dim + 1;
+  if (sc->bisection_type == BISECT_LONGEST_EDGE) return;
+  for (INT i = 0; i < n1; i++)
+    for (INT j = i + 1; j < n1; j++)
+      if (sc->gen_N[c[i]] < sc->gen_N[c[j]]) { INT t = c[i]; c[i] = c[j]; c[j] = t; }
+}
+/**********************************************************************/
 /*!
  * \brief Bisect simplex is using Algorithm 4, creating a NEW midpoint.
- *        Children are sorted by decreasing gen_N.
+ *        Children are sorted by decreasing gen_N. For BISECT_LONGEST_EDGE
+ *        the simplex is bisected at its longest edge and gen_N is not used.
  * \return index of the new midpoint vertex
  */
 static INT haz_bisect_new(scomplex* sc, INT is) {
   INT dim = sc->dim, nbig = sc->nbig, n1 = dim + 1, N = sc->dgs_N;
   INT *el = sc->nodes + is * n1;
-  /* Algorithm 4: determine bse and gen_N of midpoint */
-  INT vm = el[dim], vm1 = el[dim - 1];
-  INT lvl_m = dgs_lvl_N(sc->gen_N[vm], N);
-  INT lvl_m1 = dgs_lvl_N(sc->gen_N[vm1], N);
-  INT va_idx, gen_new; /* va_idx = index into el[] */
-  if (lvl_m != lvl_m1) {
-    va_idx = dim - 1;
-    gen_new = sc->gen_N[vm1] + N;
+  INT va_idx = dim, vb_idx = dim, gen_new = 0; /* indices into el[] */
+  if (sc->bisection_type == BISECT_LONGEST_EDGE) {
+    INT a, b;
+    dgs_longest_edge(sc, el, &a, &b);
+    for (INT k = 0; k < n1; k++) {
+      if (el[k] == a) va_idx = k;
+      if (el[k] == b) vb_idx = k;
+    }
   } else {
-    va_idx = dim;
-    for (INT k = 0; k < n1; k++)
-      if (dgs_lvl_N(sc->gen_N[el[k]], N) == lvl_m) { va_idx = k; break; }
-    gen_new = sc->gen_N[vm] + 2*N + 1 - dgs_type_N(sc->gen_N[el[va_idx]], N);
+    /* Algorithm 4: determine bse and gen_N of midpoint */
+    INT vm = el[dim], vm1 = el[dim - 1];
+    INT lvl_m = dgs_lvl_N(sc->gen_N[vm], N);
+    INT lvl_m1 = dgs_lvl_N(sc->gen_N[vm1], N);
+    if (lvl_m != lvl_m1) {
+      va_idx = dim - 1;
+      gen_new = sc->gen_N[vm1] + N;
+    } else {
+      for (INT k = 0; k < n1; k++)
+        if (dgs_lvl_N(sc->gen_N[el[k]], N) == lvl_m) { va_idx = k; break; }
+      gen_new = sc->gen_N[vm] + 2*N + 1 - dgs_type_N(sc->gen_N[el[va_idx]], N);
+    }
   }
-  INT v_a = el[va_idx], v_b = el[dim];
+  INT v_a = el[va_idx], v_b = el[vb_idx];
   /* Create midpoint vertex via haz_add_simplex */
   INT nsnew = sc->ns + 2, nvnew = sc->nv + 1, nodnew = sc->nv;
   REAL* xnew = (REAL*)calloc(nbig, sizeof(REAL));
@@ -755,7 +782,7 @@ static INT haz_bisect_new(scomplex* sc, INT is) {
   sc->childn[is] = ksn;
   haz_add_simplex(is, sc, xnew, pv, 0, csysnew, nsnew, nvnew);
   /* Set gen_N for the new vertex (gen_N is grown by haz_add_simplex) */
-  sc->gen_N[nodnew] = gen_new;
+  if (sc->gen_N) sc->gen_N[nodnew] = gen_new;
   /* Build children: replace va with v', replace vb with v' */
   el = sc->nodes + is * n1;
   INT *c0 = sc->nodes + ks0 * n1;
@@ -763,13 +790,9 @@ static INT haz_bisect_new(scomplex* sc, INT is) {
   for (INT j = 0; j < n1; j++) c0[j] = el[j];
   c0[va_idx] = nodnew;
   for (INT j = 0; j < n1; j++) cn[j] = el[j];
-  cn[dim] = nodnew;
-  /* Sort children by decreasing gen_N */
-  for (INT i = 0; i < n1; i++)
-    for (INT j = i+1; j < n1; j++) {
-      if (sc->gen_N[c0[i]] < sc->gen_N[c0[j]]) { INT t=c0[i]; c0[i]=c0[j]; c0[j]=t; }
-      if (sc->gen_N[cn[i]] < sc->gen_N[cn[j]]) { INT t=cn[i]; cn[i]=cn[j]; cn[j]=t; }
-    }
+  cn[vb_idx] = nodnew;
+  dgs_sort_vertices(sc, c0);
+  dgs_sort_vertices(sc, cn);
   for (INT j = 0; j < n1; j++) {
     sc->nbr[ks0 * n1 + j] = -1;
     sc->nbr[ksn * n1 + j] = -1;
@@ -808,11 +831,8 @@ static void haz_bisect_reuse(scomplex* sc, INT is, INT nodnew,
   c0[ia] = nodnew;
   for (INT j = 0; j < n1; j++) cn[j] = el[j];
   cn[ib] = nodnew;
-  for (INT i = 0; i < n1; i++)
-    for (INT j = i+1; j < n1; j++) {
-      if (sc->gen_N[c0[i]] < sc->gen_N[c0[j]]) { INT t=c0[i]; c0[i]=c0[j]; c0[j]=t; }
-      if (sc->gen_N[cn[i]] < sc->gen_N[cn[j]]) { INT t=cn[i]; cn[i]=cn[j]; cn[j]=t; }
-    }
+  dgs_sort_vertices(sc, c0);
+  dgs_sort_vertices(sc, cn);
   for (INT j = 0; j < n1; j++) {
     sc->nbr[ks0 * n1 + j] = -1;
     sc->nbr[ksn * n1 + j] = -1;
@@ -919,12 +939,19 @@ INT haz_refine_simplex(scomplex* sc, const INT is, const INT it) {
  *
  * \return void
  *
- * \note On first call (sc->level==0), performs DGS initialization
+ * \note The bisection edge is chosen according to sc->bisection_type:
+ *       BISECT_DGS_LENGTH (default): DGS bisection; the vertex coloring of
+ *         the initial mesh uses the edge lengths (dgs_init_geometric);
+ *       BISECT_DGS_GREEDY: DGS bisection with the greedy vertex coloring;
+ *       BISECT_LONGEST_EDGE: every simplex is bisected at its longest edge
+ *         (no coloring).
+ *
+ * \note For DGS, the first call (sc->level==0) performs the initialization
  *       (vertex coloring + simplex reordering) from:
  *       Diening, L., Gehring, L., Storn, J. Adaptive Mesh
  *       Refinement for Arbitrary Initial Triangulations.
  *       Found. Comput. Math. (2025).
- *       DOI: 10.1007/s10208-024-09642-1
+ *       DOI: 10.1007/s10208-025-09698-7
  *
  */
 void refine(const INT ref_levels, scomplex* sc, ivector* marked) {
@@ -940,9 +967,16 @@ void refine(const INT ref_levels, scomplex* sc, ivector* marked) {
      * Color the vertices and reorder each simplex accordingly.
      * This works for ANY conforming initial triangulation and
      * does not require the reflected-neighbor (Traxler) ordering.
-     * Skipped if the caller already initialized (dgs_init_geometric).
+     * Skipped if the caller already initialized (dgs_init_geometric),
+     * and for BISECT_LONGEST_EDGE, which needs no coloring.
      */
-    if (!sc->gen_N) {
+    if (sc->bisection_type == BISECT_DGS_LENGTH && !sc->gen_N) {
+      dgs_init_geometric(sc, NULL, NULL);
+      if (sc->print_level > 0)
+        fprintf(stdout,
+                "\n%%%% DGS initialization: %lld colors used (N=%lld)\n",
+                (long long)(sc->dgs_N + 1), (long long)sc->dgs_N);
+    } else if (sc->bisection_type == BISECT_DGS_GREEDY && !sc->gen_N) {
       INT* color = (INT*)calloc(sc->nv, sizeof(INT));
       INT N = set_color(sc, color);
       /* dgs_initialize permutes both nodes and nbr arrays consistently,

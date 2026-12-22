@@ -3,9 +3,10 @@
  *  Created by Ludmil Zikatanov on 20261104.
  *  Copyright 2026__HAZMATH__. All rights reserved.
  *
- *  \note Tests DGS bisection on a grid from an input file, with the
- *  default vertex coloring (coloring = 0) or the geometry-aware coloring
- *  dgs_init_geometric (coloring = 1).
+ *  \note Tests bisection on a grid from an input file: DGS with the greedy
+ *  vertex coloring (coloring = 0), DGS with the coloring using the edge
+ *  lengths, dgs_init_geometric (coloring = 1, the default in refine()), or
+ *  bisection at the longest edge (coloring = 2).
  *  No adaptive loop: test "L" refines nlev times the leaves containing
  *  vertex 0 of the initial mesh or the barycenter of the middle initial
  *  simplex; test "U" bisects all leaves nlev times.
@@ -13,7 +14,7 @@
  *  edge lengths / longest, 3 digits), and the minimal ratio shortest /
  *  longest edge. Writes the leaf mesh as VTU for dim <= 3.
  *
- *  Usage: ./test_dgs_geometric.ex <grid input> <coloring 0|1> <L|U> <nlev> <out.vtu>
+ *  Usage: ./test_dgs_geometric.ex <grid input> <coloring 0|1|2> <L|U> <nlev> <out.vtu>
  *
  *  \modified 20261104 (ltz with the help of Claude (Anthropic))
  */
@@ -34,7 +35,7 @@ static int cmp_real(const void* a, const void* b) {
 
 int main(int argc, char* argv[]) {
   if (argc < 6) {
-    fprintf(stderr, "usage: %s <grid input> <coloring 0|1> <L|U> <nlev> <out.vtu>\n", argv[0]);
+    fprintf(stderr, "usage: %s <grid input> <coloring 0|1|2> <L|U> <nlev> <out.vtu>\n", argv[0]);
     return 1;
   }
   const char* grid_file = argv[1];
@@ -54,7 +55,8 @@ int main(int argc, char* argv[]) {
   INT ns0 = sc->ns;
 
   INT nlong = -1, nlong0 = -1, method = 0;
-  if (coloring) method = dgs_init_geometric(sc, &nlong, &nlong0);
+  sc->bisection_type = coloring;
+  if (coloring == BISECT_DGS_LENGTH) method = dgs_init_geometric(sc, &nlong, &nlong0);
 
   /* the two points for test L: vertex 0 and the barycenter of simplex ns/2 */
   REAL* pts = (REAL*)calloc(2 * nbig, sizeof(REAL));

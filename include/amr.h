@@ -53,6 +53,11 @@ typedef struct /* FEM-derived data for a simplicial complex */
   INT *iwork;
 } sc_fem;
 /*================================================================*/
+/* values of scomplex.bisection_type (see refine() in src/amr/amr_core.c) */
+#define BISECT_DGS_GREEDY 0   /* DGS, greedy vertex coloring */
+#define BISECT_DGS_LENGTH 1   /* DGS, vertex coloring using the edge lengths */
+#define BISECT_LONGEST_EDGE 2 /* always at the longest edge; no coloring */
+/*================================================================*/
 typedef struct /* n-homogenous simplicial complex */
 {
   SHORT print_level;   /**< print level */
@@ -124,6 +129,10 @@ typedef struct /* n-homogenous simplicial complex */
    * into this array. Populated by sc_build_fem_data, NULL until then.
    */
   iCSRmat **inc;
+  INT bisection_type; /* how refine() chooses the bisection edge, one of
+			 BISECT_DGS_LENGTH (default), BISECT_DGS_GREEDY,
+			 BISECT_LONGEST_EDGE. Set it before the first call
+			 of refine() and do not change it afterwards. */
 } scomplex;
 /* /\*================================================================*\/ */
 /* typedef struct /\* a macroelement (isomrphic to the hypercube */
