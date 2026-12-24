@@ -1,5 +1,5 @@
 r"""
-\file examples/xd_1d_models/get_brain_network.py
+\file examples/xd_1d_models/get_3d1d_network.py
 
 Writes the input files of run_meshing.py for the network of blood vessels in
 
@@ -11,7 +11,7 @@ Data (CC0): Harvard Dataverse, doi:10.7910/DVN/QJDUUA, file All_files.zip.
 The zip has 1.2 GB, almost all of it trajectories which are not needed here.
 Only the part with the network file (12 MB) is downloaded, and no zip is kept.
 A local copy is used instead if it is given with --zip, or if it is in
-input/brain_data/All_files.zip. The network file is one of:
+input/3d1d_data/All_files.zip. The network file is one of:
 
     figure (default)  the vessels with flow: 13894 segments
     raw               all vessels: 14193 segments, after removing the 500
@@ -22,7 +22,7 @@ Lengths and radii are in micrometers. The numbers which are called radii in the
 published file are the diameters: with them as diameters the capillaries have the
 4.8 +- 0.9 micrometers given in the paper. Here they are divided by 2.
 
-The file flow.npz, for run_brain_solver.py, has the published pressure (Pa) at the
+The file flow.npz, for run_3d1d_test.py, has the published pressure (Pa) at the
 vertices, the flow rate (m^3/s), the effective viscosity (Pa s) and the length (m)
 of every vessel, and the flags of the ends of the network. The viscosity is computed from
 Poiseuille's law, mu = pi r^4 (p_0 - p_1)/(8 length flow).
@@ -31,8 +31,8 @@ closer than h to the previous kept point are skipped; the two ends of every
 vessel are always kept.
 
 Usage (from examples/xd_1d_models):
-    python3 get_brain_network.py [--version figure|raw] [--spacing h] \
-        [--zip All_files.zip] [-o input/1d_nets_3d_brain] [--mesh output/brain]
+    python3 get_3d1d_network.py [--version figure|raw] [--spacing h] \
+        [--zip All_files.zip] [-o input/1d_nets_3d1d] [--mesh output/3d1d]
 With --mesh the 3D mesh is also made, by run_meshing.py (needs
 main_meshing_xd_1d.so, built by: make SRCFILE=main_meshing_xd_1d).
 
@@ -59,7 +59,7 @@ WANTED = (VERTICES, SEGMENTS, NPOINTS, POINTS, POINT_RADIUS, ARTIFICIAL, RADIUS,
 SERVER = "https://dataverse.harvard.edu"
 DOI = "doi:10.7910/DVN/QJDUUA"
 # the server refuses the default name of urllib
-AGENT = {"User-Agent": "get_brain_network.py"}
+AGENT = {"User-Agent": "get_3d1d_network.py"}
 # checksums of the network files, to notice if the published data changes
 CRC = {"figure": 0x1046e09f, "raw": 0x85157c09}
 
@@ -193,15 +193,15 @@ def network(d, spacing=0.):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("Usage")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--zip", help="local copy of All_files.zip (default: input/brain_data/All_files.zip if it exists, else download)")
+    parser.add_argument("--zip", help="local copy of All_files.zip (default: input/3d1d_data/All_files.zip if it exists, else download)")
     parser.add_argument("--server", default=SERVER, help=argparse.SUPPRESS)  # for tests
     parser.add_argument("--version", choices=("figure", "raw"), default="figure")
     parser.add_argument("--spacing", type=float, default=0., help="minimal distance of points on a vessel")
-    parser.add_argument("-o", "--output_dir", default="input/1d_nets_3d_brain")
+    parser.add_argument("-o", "--output_dir", default="input/1d_nets_3d1d")
     parser.add_argument("--mesh", metavar="DIR", help="also make the 3D mesh, in this directory")
     op = parser.parse_args()
 
-    local = pathlib.Path(__file__).resolve().parent/"input"/"brain_data"/"All_files.zip"
+    local = pathlib.Path(__file__).resolve().parent/"input"/"3d1d_data"/"All_files.zip"
     if not op.zip and op.server == SERVER and local.exists():
         op.zip = local
     if op.zip:

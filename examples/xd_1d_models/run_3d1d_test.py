@@ -1,5 +1,5 @@
 r"""
-\file examples/xd_1d_models/run_brain_solver.py
+\file examples/xd_1d_models/run_3d1d_test.py
 
 Solves the 3D-1D problem of assemble_3d1d.py by CG. The preconditioner is one V-cycle
 of the metric AMG of
@@ -14,10 +14,10 @@ on the block of a network unknown is used only if the unknown is in no earlier b
 see haznicsx.metric_amg. There is no flow of the tissue pressure u through the
 boundary of the box; with --dirichlet u is given there, see assemble_3d1d.py.
 
-    python3 run_brain_solver.py --zip All_files.zip [--gamma 0.014 1 1e2]
+    python3 run_3d1d_test.py --zip All_files.zip [--gamma 0.014 1 1e2]
 
 does everything: it takes the network from the published dataset (see
-get_brain_network.py), makes the mesh of the tissue with HAZmath, assembles and
+get_3d1d_network.py), makes the mesh of the tissue with HAZmath, assembles and
 solves. The network and the mesh are only in memory. A tetrahedron has at most
 one vertex of the network, so the tissue has more vertices than the network. With
 --spacing 20 there are fewer points on the vessels and the problem is smaller, for a
@@ -40,7 +40,7 @@ from scipy.linalg import eigh_tridiagonal
 
 import haznicsx
 from assemble_3d1d import Problem, scaled
-from get_brain_network import WANTED, network, read_sections
+from get_3d1d_network import WANTED, network, read_sections
 
 PARAM = {"AMG_type": haznicsx.C_AMG, "cycle_type": haznicsx.V_CYCLE,
          "presmooth_iter": 1, "postsmooth_iter": 1, "max_levels": 20, "coarse_dof": 200,
@@ -115,8 +115,8 @@ def solve(M, b, pc, rtol, maxit):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--zip", default=HERE/"input/brain_data/All_files.zip",
-                        help="All_files.zip of the dataset, see get_brain_network.py (default: %(default)s)")
+    parser.add_argument("--zip", default=HERE/"input/3d1d_data/All_files.zip",
+                        help="All_files.zip of the dataset, see get_3d1d_network.py (default: %(default)s)")
     parser.add_argument("--spacing", type=float, default=0., help="minimal distance of points on a vessel (micrometers)")
     parser.add_argument("--max-points", type=int, default=1,
                         help="largest number of vertices of the network in a tetrahedron (default: %(default)s)")

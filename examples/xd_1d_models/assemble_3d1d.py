@@ -22,11 +22,11 @@ The constants, in SI units:
     LP     hydraulic conductivity of the wall, 2e-9 cm/(cmH2O s): measured in
            brain vessels of the frog by Fraser, Dallas, Davies, J. Physiol. 423
            (1990), 343
-The viscosity mu is constant on every vessel, see get_brain_network.py. The
+The viscosity mu is constant on every vessel, see get_3d1d_network.py. The
 resistance of a vessel is computed with its published length, because on a coarse
 mesh of the network a curved vessel is shorter.
 
-    python3 assemble_3d1d.py [-i output/brain] [-n input/1d_nets_3d_brain] [--gamma c] [-o DIR]
+    python3 assemble_3d1d.py [-i output/3d1d] [-n input/1d_nets_3d1d] [--gamma c] [-o DIR]
 
 writes the blocks A, Bt, B, C and b0, b1 for LP*c in DIR, for run_solver.py -i DIR.
 
@@ -136,7 +136,7 @@ class Problem:
         t /= h[:, None]
         mu = flow["viscosity"][self.vessel]
         if "length" not in flow:
-            raise ValueError("no lengths of the vessels: run get_brain_network.py again")
+            raise ValueError("no lengths of the vessels: run get_3d1d_network.py again")
         scale = flow["length"]/(size*np.bincount(self.vessel, h))
         self.conductance = np.pi*r**4/(8*mu*h*scale[self.vessel])*size**3   # m^3/(Pa s)
         i, j = np.repeat(segs, 2, axis=1).ravel(), np.tile(segs, 2).ravel()
@@ -264,9 +264,9 @@ def write_blocks(problem, gamma, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("-i", "--mesh_dir", default="output/brain")
-    parser.add_argument("-n", "--net_dir", default="input/1d_nets_3d_brain")
-    parser.add_argument("-o", "--output_dir", default="input/1d_matrices_3d_brain")
+    parser.add_argument("-i", "--mesh_dir", default="output/3d1d")
+    parser.add_argument("-n", "--net_dir", default="input/1d_nets_3d1d")
+    parser.add_argument("-o", "--output_dir", default="input/1d_matrices_3d1d")
     parser.add_argument("--gamma", type=float, help="default: the measured value, LP l/KAPPA")
     op = parser.parse_args()
     pb = Problem(op.mesh_dir, op.net_dir)

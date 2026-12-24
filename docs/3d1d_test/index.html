@@ -226,7 +226,7 @@ blood and \(L_p\) is the conductivity of the walls.</p>
 point of the network is refined by bisection, until there are no such tetrahedra, but with at most 45 levels of refinement.
 In all four tests there are more unknowns in the tissue than in the network.</p>
 <figure>
-<img src="brain_mesh.gif" alt="Refinement of the tissue mesh around the network of vessels" />
+<img src="3d1d_mesh.gif" alt="Refinement of the tissue mesh around the network of vessels" />
 <figcaption>The mesh of the tissue, shown in one half of the box, and the network, shown in the other half.</figcaption>
 </figure>
 <p><strong>Test networks.</strong> The full network has all points of the dataset. The other three
@@ -286,8 +286,8 @@ setting up the problem and solving it numerically can be done as follows:</p>
 <pre>
 cd $HAZMATH_HOME/examples/xd_1d_models
 export OMP_NUM_THREADS=1
-python3 run_brain_solver.py --zip $ZIP --spacing 10
-python3 run_brain_solver.py --zip $ZIP
+python3 run_3d1d_test.py --zip $ZIP --spacing 10
+python3 run_3d1d_test.py --zip $ZIP
 </pre>
 <p>The first command is for the 10 \(\mu\mathrm{m}\) network, and the second one for the full network.
 Use <code>--spacing</code>: the larger the number, the fewer points in the network and the smaller the mesh. The script takes the

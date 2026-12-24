@@ -1,15 +1,15 @@
 r"""
-\file examples/xd_1d_models/movie_brain_mesh.py
+\file examples/xd_1d_models/movie_3d1d_mesh.py
 
 Movie of the refinement of the tissue mesh around the network of blood vessels: for
 every 3rd level the mesh in one half of the box, and the network in the other half. A
 tetrahedron is refined if it has more than 1 point of the network. The network is taken
-from the dataset and the meshes are made by haznicsx, as in run_brain_solver.py.
+from the dataset and the meshes are made by haznicsx, as in run_3d1d_test.py.
 
-    python3 movie_brain_mesh.py --zip All_files.zip [-o output/brain_movie] [--jobs 1]
+    python3 movie_3d1d_mesh.py --zip All_files.zip [-o output/3d1d_movie] [--jobs 1]
 
-writes <out>/frame_<level>.png, <out>/brain_mesh.gif (every 3rd level and the last one) and
-<out>/brain_mesh.png (the last level, larger). Needs pyvista and Pillow. The last meshes
+writes <out>/frame_<level>.png, <out>/3d1d_mesh.gif (every 3rd level and the last one) and
+<out>/3d1d_mesh.png (the last level, larger). Needs pyvista and Pillow. The last meshes
 have 25 million tetrahedra: about 12 GB of memory for a job.
 
 Created 20261223 (ltz with the help of Claude (Anthropic))
@@ -22,8 +22,8 @@ import haznicsx
 import numpy as np
 from PIL import Image
 
-from get_brain_network import WANTED, network, read_sections
-from run_brain_solver import network_mesh
+from get_3d1d_network import WANTED, network, read_sections
+from run_3d1d_test import network_mesh
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -67,19 +67,19 @@ def level(job):
     nv, ns = len(x), len(tets)
     draw(x, tets, y, segs, radius, out/f"frame_{j:02d}.png", (1200, 800), f"level {j}: {ns:,} tetrahedra")
     if last:
-        draw(x, tets, y, segs, radius, out/"brain_mesh.png", (2000, 1333), "")
+        draw(x, tets, y, segs, radius, out/"3d1d_mesh.png", (2000, 1333), "")
     print(f"level {j}: {nv} vertices, {ns} tetrahedra", flush=True)
     return ns
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--zip", default=HERE/"input/brain_data/All_files.zip",
-                        help="All_files.zip of the dataset, see get_brain_network.py (default: %(default)s)")
+    parser.add_argument("--zip", default=HERE/"input/3d1d_data/All_files.zip",
+                        help="All_files.zip of the dataset, see get_3d1d_network.py (default: %(default)s)")
     parser.add_argument("--spacing", type=float, default=0., help="minimal distance of points on a vessel (micrometers)")
     parser.add_argument("--max-points", type=int, default=1,
                         help="largest number of points of the network in a tetrahedron (default: %(default)s)")
-    parser.add_argument("-o", "--output_dir", default="output/brain_movie")
+    parser.add_argument("-o", "--output_dir", default="output/3d1d_movie")
     parser.add_argument("--levels", type=int, default=35, help="the last refinement level")
     parser.add_argument("--every", type=int, default=3,
                         help="show every 3rd (default) level, and the last one")
@@ -106,6 +106,6 @@ if __name__ == "__main__":
     sample.paste(colors, (0, h))
     palette = sample.quantize(256)
     frames = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
-    frames[0].save(out/"brain_mesh.gif", save_all=True, append_images=frames[1:], loop=0, optimize=True,
+    frames[0].save(out/"3d1d_mesh.gif", save_all=True, append_images=frames[1:], loop=0, optimize=True,
                    duration=[700]*(len(levels) - 1) + [4000])
-    print(f"{out}/brain_mesh.gif: {(out/'brain_mesh.gif').stat().st_size/1e6:.1f} MB")
+    print(f"{out}/3d1d_mesh.gif: {(out/'3d1d_mesh.gif').stat().st_size/1e6:.1f} MB")
