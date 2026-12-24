@@ -554,7 +554,7 @@ static void numeric_factor_gen(const SHORT is_sym,		\
   } else {
     // get the lower triangle by columns:
     memcpy(L->IA,U->IA,(U->row+1)*sizeof(INT));
-    memcpy(L->JA,U->JA,(U->nnz)*sizeof(INT));
+    if(U->nnz) memcpy(L->JA,U->JA,(U->nnz)*sizeof(INT)); // nnz=0: A is diagonal
     L->val=(REAL *)calloc(L->nnz,sizeof(REAL));
     xl=(REAL *)calloc(n,sizeof(REAL));
   }
@@ -1013,10 +1013,6 @@ INT run_hazmath_solve(dCSRmat *A,dvector *f,dvector *x, \
 void hazmath_get_numeric(void *Numeric, dCSRmat **U, dvector **dinv, SHORT **extra,dCSRmat **L,ivector **perm)
 {
   void *wrk=(void *)Numeric;
-  extra[0]=(SHORT *)wrk;
-  //  *extra[0]=1; 
-  wrk+=3*sizeof(SHORT);
-  //  SHORT is_sym=extra[0];
   U[0]=(dCSRmat *)wrk;
   wrk+=sizeof(dCSRmat);
   dinv[0]=(dvector *)wrk;
@@ -1025,7 +1021,8 @@ void hazmath_get_numeric(void *Numeric, dCSRmat **U, dvector **dinv, SHORT **ext
   wrk+=sizeof(dCSRmat);
   perm[0]=(ivector *) wrk;
   wrk+=sizeof(ivector);
-  //
+  // the 3 short integers are last, so that the structures are aligned.
+  extra[0]=(SHORT *)wrk;
   return; 
 }
 /*=====================================================================*/

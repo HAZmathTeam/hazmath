@@ -289,7 +289,8 @@ export OMP_NUM_THREADS=1
 python3 run_brain_solver.py --zip $ZIP --spacing 10
 python3 run_brain_solver.py --zip $ZIP
 </pre>
-<p>The first command is for the 10 \(\mu\mathrm{m}\) network, and the second one for the full network. The script takes the
+<p>The first command is for the 10 \(\mu\mathrm{m}\) network, and the second one for the full network.
+Use <code>--spacing</code>: the larger the number, the fewer points in the network and the smaller the mesh. The script takes the
 network from the dataset, makes the mesh, assembles the matrix, and solves the system for the four values of \(\gamma\) in
 the table. Other values are given with <code>--gamma</code>.</p>
 </section>
