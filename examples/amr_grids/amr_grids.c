@@ -128,14 +128,16 @@ INT main(INT argc, char* argv[]) {
        *       is marked for refinement and 0 if it is not marked for
        *       refinement.
        */
-      marked = mark_around_pts(sctop, sc, nstar, xstar, &node_ins, (const INT)max_nodes);
+      /* mark_around_pts (src/amr/mesh_around_points.c) marks the simplices with
+       * MORE than its last argument; here the ones with at least max_nodes */
+      marked = mark_around_pts(sctop, sc, nstar, xstar, &node_ins, (const INT)(max_nodes - 1));
       kmarked = 0;
       for (k = 0; k < marked.row; ++k)
         if (marked.val[k]) kmarked++;
       fprintf(stdout, "\n|lvl=%2lld|simplices[%2lld:%2lld]=%12lld|simplices[%2lld]=%12lld|", (long long int)j, 0LL, (long long int)j, (long long int)sc->ns, (long long int)j, (long long int)sctop->ns); fflush(stdout);
       refine(1, sc, &marked);
       if (!kmarked) {
-        fprintf(stdout, "\nthere were no simplices containing > %lld points. Exiting", (long long)MAX_NODES_PER_SIMPLEX);
+        fprintf(stdout, "\nthere were no simplices containing > %lld points. Exiting", (long long)(max_nodes - 1));
         ivec_free(&marked);
         haz_scomplex_free(sctop);
         break;

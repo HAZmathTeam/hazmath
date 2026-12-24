@@ -6,6 +6,7 @@
 """HAZmath preconditioners for DOLFINx and PETSc."""
 
 from haznicsx._haznicsx import (
+    C_AMG,
     ADD_CYCLE,
     AMLI_CYCLE,
     HAS_LAPACK,
@@ -49,6 +50,7 @@ from haznicsx.csr import (
     index_dtype,
 )
 from haznicsx.dolfinx_utils import hx_curl_operators, hx_div_operators
+from haznicsx.mesh import mesh_around_points
 from haznicsx.pc import (
     HazmathAMG,
     HazmathFAMG,
@@ -73,6 +75,7 @@ from haznicsx.precond import (
 )
 
 __all__ = [
+    "C_AMG",
     "ADD_CYCLE",
     "AMLI_CYCLE",
     "HAS_LAPACK",
@@ -130,6 +133,7 @@ __all__ = [
     "hx_div",
     "hx_div_operators",
     "index_dtype",
+    "mesh_around_points",
     "metric_amg",
     "ra",
 ]

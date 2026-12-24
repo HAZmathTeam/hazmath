@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <format>
 #include <initializer_list>
+#include <limits>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -310,6 +311,10 @@ void free_metric_amg(precond* pc, AMG_param* param)
   std::free(data);
   std::free(pc);
 }
+
+/// @brief Free a preconditioner from `create_precond_metric_rs_amg_dcsr`.
+/// @param[in] pc Preconditioner.
+void free_metric_rs_amg(precond* pc, AMG_param*) { free_precond_metric_rs_amg(pc); }
 
 /// @brief Free a preconditioner from `create_precond_hxcurl`, with
 /// `free_precond_hxcurl` (src/haznicsx/helper.c), which frees the
@@ -669,7 +674,7 @@ NB_MODULE(_haznicsx, m)
   m.def(
       "metric_amg",
       [](CSRMatrix& A, std::optional<array1d<const INT>> interface_dofs,
-         const AMG_param& param)
+         const AMG_param& param, std::optional<INT> n0)
       {
         check_square(A, "A");
         check_param(param,
@@ -677,6 +682,27 @@ NB_MODULE(_haznicsx, m)
                      SMOOTHER_SOR, SMOOTHER_SSOR, SMOOTHER_GSOR, SMOOTHER_SGSOR,
                      SMOOTHER_L1DIAG},
                     "metric_amg");
+        if (n0)
+        {
+          if (interface_dofs)
+            throw std::invalid_argument("Give interface_dofs or n0, not both");
+          if (*n0 < 1 or *n0 >= A.get()->row)
+            throw std::invalid_argument("n0 must be between 1 and the size of A minus 1");
+          if (param.AMG_type != C_AMG or param.cycle_type != V_CYCLE)
+            throw std::invalid_argument("n0 needs AMG_type = C_AMG and cycle_type = V_CYCLE");
+          check_metric_amg(A, {}, param);
+          A.check();
+          AMG_param p = param;
+          precond* pc;
+          {
+            nb::gil_scoped_release release;
+            std::lock_guard lock(hazmath_mutex);
+            pc = create_precond_metric_rs_amg_dcsr(A.get(), *n0, &p);
+          }
+          if (!pc)
+            throw std::runtime_error("HAZmath metric AMG setup failed");
+          return new Precond(pc, p, A.get()->row, free_metric_rs_amg, false);
+        }
         std::span<const INT> dofs;
         if (interface_dofs)
         {
@@ -704,11 +730,13 @@ NB_MODULE(_haznicsx, m)
           throw std::runtime_error("HAZmath metric AMG setup failed");
         return new Precond(pc, p, A.get()->row, free_metric_amg, false);
       },
-      "A"_a, "interface_dofs"_a.none(), "param"_a,
+      "A"_a, "interface_dofs"_a.none(), "param"_a, "n0"_a.none() = nb::none(),
       nb::rv_policy::take_ownership,
       "Metric AMG preconditioner for A (create_precond_metric_amg_dcsr): AMG "
       "with a Schwarz smoother on the finest param.Schwarz_levels levels. On "
-      "the finest one, the blocks are around interface_dofs.");
+      "the finest one, the blocks are around interface_dofs. With n0, "
+      "create_precond_metric_rs_amg_dcsr: classical coarsening of the unknowns "
+      "before and from n0 separately.");
 
   m.def(
       "hx_curl",
@@ -829,11 +857,71 @@ NB_MODULE(_haznicsx, m)
       "fit is on [0, 1]: scaling_a / scaling_m times the largest eigenvalue "
       "of M^-1 A should not exceed 1.");
 
+  m.def(
+      "mesh_around_points",
+      [](nb::ndarray<const double, nb::ndim<2>, nb::c_contig, nb::device::cpu>
+             points,
+         INT max_points, INT max_levels, int print_level)
+      {
+        const std::size_t n = points.shape(0), dim = points.shape(1);
+        if (dim != 2 and dim != 3)
+          throw std::invalid_argument("points must have 2 or 3 columns");
+        if (n == 0)
+          throw std::invalid_argument("There are no points");
+        if (n > static_cast<std::size_t>(std::numeric_limits<INT>::max()) / dim)
+          throw std::invalid_argument("Too many points for HAZmath's INT");
+        if (max_points < 1)
+          throw std::invalid_argument("max_points must be at least 1");
+        if (max_levels < 0)
+          throw std::invalid_argument("max_levels must not be negative");
+        // a copy, since the C function takes a pointer to non-const
+        std::vector<REAL> x(points.data(), points.data() + n * dim);
+        for (std::size_t k = 0; k < dim; ++k)
+        {
+          bool flat = true;
+          for (std::size_t i = 0; i < n; ++i)
+          {
+            if (!std::isfinite(x[i * dim + k]))
+              throw std::invalid_argument("points must be finite");
+            flat = flat and x[i * dim + k] == x[k];
+          }
+          if (flat)
+            throw std::invalid_argument(
+                "The points are in a plane or line x_k = constant");
+        }
+        std::vector<double>* xv = new std::vector<double>();
+        nb::capsule xv_owner(xv, [](void* p) noexcept
+                             { delete static_cast<std::vector<double>*>(p); });
+        std::vector<INT>* cv = new std::vector<INT>();
+        nb::capsule cv_owner(cv, [](void* p) noexcept
+                             { delete static_cast<std::vector<INT>*>(p); });
+        {
+          nb::gil_scoped_release release;
+          std::lock_guard lock(hazmath_mutex);
+          scomplex** sc = mesh_around_points(
+              static_cast<INT>(dim), static_cast<INT>(n), x.data(), max_points,
+              max_levels, static_cast<SHORT>(print_level));
+          xv->assign(sc[0]->x, sc[0]->x + sc[0]->nv * dim);
+          cv->assign(sc[0]->nodes, sc[0]->nodes + sc[0]->ns * (dim + 1));
+          haz_scomplex_free(sc[0]);
+          std::free(sc);
+        }
+        return nb::make_tuple(
+            nb::ndarray<nb::numpy, double, nb::ndim<2>>(
+                xv->data(), {xv->size() / dim, dim}, xv_owner),
+            nb::ndarray<nb::numpy, INT, nb::ndim<2>>(
+                cv->data(), {cv->size() / (dim + 1), dim + 1}, cv_owner));
+      },
+      "points"_a, "max_points"_a, "max_levels"_a, "print_level"_a,
+      "Vertices and simplices of a mesh refined near the given points "
+      "(mesh_around_points).");
+
   // Whether libhazmath has LAPACK (ra works with and without it ---ltz)
   m.attr("HAS_LAPACK") = static_cast<bool>(HAZNICSX_WITH_LAPACK);
   // Size in bytes of HAZmath's index type INT (4 or 8)
   m.attr("INT_SIZE") = sizeof(INT);
   // Values for the AMGParam fields (include/macro.h)
+  m.attr("C_AMG") = C_AMG;
   m.attr("UA_AMG") = UA_AMG;
   m.attr("SA_AMG") = SA_AMG;
   m.attr("VMB") = VMB;

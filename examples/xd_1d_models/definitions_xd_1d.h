@@ -34,12 +34,8 @@ typedef struct { /* n-homogenous simplicial complex */
 /************************************************************/
 static char* str_add_dim(const INT dim, const char* prefix, const char* suffix);
 /************************************************************/
-static ivector mark_around_pts(scomplex* sc, scomplex* scglobal, INT nstar,
-                               REAL* xstar, iCSRmat* node_ins,
-                               const INT max_nodes);
 static void data_1d_init(const INT dimbig, const char* idir, const char* odir, data_1d* g);
 static void getdata_1d(data_1d* g);
-static INT init_pts(const INT dim, const INT npts, REAL* pts, scomplex* sc, const REAL scale);
 /****************************************************************************************/
 static void special_1d(scomplex* sc, data_1d* g, dvector* seg_r);
 /**************************************************************************************/

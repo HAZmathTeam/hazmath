@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" id="MathJax-script" async></script>
+    <title>A 3D-1D test in HAZmath</title>
+    <style>
+      body { margin: 0; background: #fff; color: #222; }
+      #page { width: 1024px; max-width: 100%; line-height: 1.45; }
+      #page a:link    { color: #0000FF; }
+      #page a:visited { color: #00008B; }
+      #page a:hover   { color: #FF0000; }
+
+      /* Same blue banner as the home page. */
+      #page .banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 1024px;
+        max-width: 100%;
+        height: 72px;
+        margin: 0;
+        padding: 0 14px;
+        box-sizing: border-box;
+        background-color: rgb(0,0,153);
+        color: white;
+        font-size: 1.25em;
+        font-style: italic;
+      }
+      #page .banner a:link, #page .banner a:visited { color: white; text-decoration: none; font-size: 0.8em; font-style: normal; }
+      #page .banner a:hover { text-decoration: underline; }
+
+      #page hr {
+        clear: both;
+        height: 0;
+        border: none;
+        border-top: 2px solid #888;
+        margin: 14px 0 10px 0;
+      }
+      #page p  { margin: 6px 10px; }
+
+      /* Intro and the adaptive loop. */
+      #page .intro { margin-top: 12px; }
+      #page .loop {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        margin: 14px 10px;
+        font-variant: small-caps;
+        font-size: 1.05em;
+        letter-spacing: 0.04em;
+      }
+      #page .loop span {
+        padding: 4px 14px;
+        border: 1px solid rgb(0,0,153);
+        border-radius: 4px;
+        background: #f0f2fb;
+        color: rgb(0,0,153);
+      }
+      #page .loop b { color: #888; font-weight: normal; }
+      #page .facts { margin: 6px 10px 6px 30px; padding: 0; }
+      #page .facts li { margin: 3px 0; }
+
+      #page .toc { margin: 8px 10px; }
+
+      /* One block per example. */
+      #page section { margin: 18px 0 6px 0; }
+      #page h2 {
+        margin: 0 10px 8px 10px;
+        padding: 0 0 4px 10px;
+        border-left: 6px solid rgb(0,0,153);
+        font-size: 1.2em;
+        color: rgb(0,0,153);
+      }
+      #page .eq { margin: 4px 10px; }
+      #page .ref {
+        margin: 8px 10px;
+        padding: 6px 12px;
+        border-left: 3px solid #bbb;
+        background: #f7f7f7;
+        font-size: 0.95em;
+      }
+      #page figure { margin: 10px 10px 4px 10px; }
+      #page figure img {
+        display: block;
+        width: 560px;
+        max-width: 100%;
+        margin: 0 auto;
+        border: 1px solid #ccc;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+      }
+      #page figcaption { margin-top: 4px; font-size: 0.9em; color: #555; text-align: center; }
+
+      /* Error and estimator tables. */
+      #page .bounds { margin: 12px 10px 4px 10px; }
+      #page .bounds h3 { margin: 0 0 6px 0; font-size: 1.0em; color: rgb(0,0,153); }
+      #page table.conv {
+        border-collapse: collapse;
+        margin: 6px auto;
+        font-variant-numeric: tabular-nums;
+        font-size: 0.95em;
+      }
+      #page table.conv th {
+        padding: 4px 10px;
+        background: rgb(0,0,153);
+        color: white;
+        font-weight: normal;
+        text-align: left;
+        white-space: nowrap;
+      }
+      #page table.conv td { padding: 4px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid #e3e3e3; }
+      #page table.conv tr:nth-child(even) td { background: #f5f6fb; }
+      #page table.conv tr.stage td { color: #777; font-size: 0.9em; }
+      #page table.conv tr.eff td { font-weight: bold; color: rgb(0,0,153); border-top: 2px solid rgb(0,0,153); border-bottom: none; background: #f0f2fb; }
+      #page .note { font-size: 0.9em; color: #555; }
+
+      #page .ack { font-size: 0.95em; color: #444; }
+      #page .footer { display: flex; justify-content: space-between; align-items: center; margin: 6px 10px 14px 10px; }
+      #page .footer p { margin: 0; }
+      #page pre { margin: 8px 10px; padding: 8px 12px; background: #f7f7f7; border: 1px solid #ddd; overflow-x: auto; font-size: 0.9em; }
+      #page ul { margin: 6px 10px 6px 30px; padding: 0; }
+      #page li { margin: 3px 0; }
+      /* Tables of the parameters and of the mesh. */
+      #page table.par { border-collapse: collapse; margin: 10px auto 14px auto; font-size: 0.95em; font-variant-numeric: tabular-nums; border-bottom: 2px solid rgb(0,0,153); }
+      #page table.par th { padding: 5px 14px; background: rgb(0,0,153); color: white; font-weight: normal; text-align: center; }
+      #page table.par td { padding: 4px 14px; text-align: center; white-space: nowrap; border-bottom: 1px solid #e3e3e3; }
+      #page table.par:not(.sizes) th:first-child, #page table.par:not(.sizes) td:first-child { text-align: left; }
+      #page table.par tr.group td { background: #f0f2fb; color: rgb(0,0,153); font-style: italic; }
+    </style>
+  </head>
+  <body>
+<div id="page">
+<p class="banner"><span>A 3D-1D test problem</span> <a href="../">&larr; HAZmath</a></p>
+
+<p class="intro">This is the HAZmath 3D-1D problem test: a one-dimensional problem on a network of vessels, coupled with a
+three-dimensional problem in the tissue around it.</p>
+<ul class="facts">
+<li><strong>Network:</strong> 13,894 vessels from the cortex of a mouse, from F. Goirand, T. Le Borgne, and S. Lorthois,
+<em>Network-driven anomalous transport is a fundamental component of brain microvascular dysfunction</em>,
+Nature Communications 12 (2021), 7295,
+<a href="https://doi.org/10.1038/s41467-021-27534-8">doi:10.1038/s41467-021-27534-8</a>, with the dataset in
+S. Lorthois, F. Goirand, and T. Le Borgne, Harvard Dataverse (2021),
+<a href="https://doi.org/10.7910/DVN/QJDUUA">doi:10.7910/DVN/QJDUUA</a>.</li>
+<li><strong>Model:</strong> Darcy's law in the tissue and Poiseuille's law in the vessels, with the coupling as in
+F. Laurino and P. Zunino,
+<em>Derivation and analysis of coupled PDEs on manifolds with high dimensionality gap arising from topological model reduction</em>,
+ESAIM: M2AN 53 (2019), 2047&ndash;2080,
+<a href="https://doi.org/10.1051/m2an/2019042">doi:10.1051/m2an/2019042</a>.</li>
+<li><strong>Preconditioner:</strong> the metric AMG preconditioner developed in A. Budi&scaron;a, X. Hu, M. Kuchta, K.-A. Mardal, and L. Zikatanov,
+<em>Algebraic multigrid methods for metric-perturbed coupled problems</em>,
+SIAM J. Sci. Comput. 46 (2024), A1461&ndash;A1486,
+<a href="https://doi.org/10.1137/23M1572076">doi:10.1137/23M1572076</a>.</li>
+</ul>
+
+<hr />
+<section id="model">
+<h2>The model</h2>
+<p>The unknowns are the pressure \(u\) in the tissue \(\Omega\) and the pressure \(p\) of the blood in the network
+\(\Lambda\). They satisfy Darcy's law in the tissue and Poiseuille's law in the vessels, and
+the flow through the walls of the vessels is proportional to the difference of the pressures. Without units, the
+equations are</p>
+<p class="eq">\[ \left(\begin{pmatrix}
+-\operatorname{div}\left(\kappa\nabla\,\cdot\,\right) & 0\\
+0 & -\dfrac{d}{ds}\left(a\,\dfrac{d}{ds}\,\cdot\,\right)
+\end{pmatrix}
++ \begin{pmatrix}
+\Pi'\gamma_r\Pi & -\Pi'\gamma_r\\
+-\gamma_r\Pi & \gamma_r
+\end{pmatrix}\right)
+\begin{pmatrix} u\\ p \end{pmatrix}
+= \begin{pmatrix} 0\\ 0 \end{pmatrix}, \]</p>
+<p>where the first equation is in \(\Omega\), the second one is on \(\Lambda\), \(s\) is the arc length on \(\Lambda\),
+\(\Pi u\) is the average of \(u\) over the circle around the vessel, and \(\Pi'\) is the adjoint of
+\(\Pi\). There is no flow through the boundary of the box, \(\kappa\nabla u\cdot n=0\) on \(\partial\Omega\), and \(p\) is given at the ends of the network. The problem is
+symmetric and positive definite. The coefficients are:</p>
+<ul>
+<li>\(\kappa\sim 1\), the conductivity of the tissue, rescaled by dividing the equations by a characteristic 
+conductivity \(\kappa_0\sim 1.5\cdot 10^{-14}\) of the tissue. 
+</li>
+<li>\(a\sim 2\cdot10^{-2}\) to \(4\cdot10^{3}\), the conductance of the vessels from Poiseuille's law, which is constant in every
+vessel;</li>
+<li>\(\gamma_r = 2\pi r\gamma\sim 10^{-4}\) to \(2\cdot10^{-3}\), the conductivity of the walls of the vessels, where
+\(\gamma = 0.014\) and \(r\) is the radius. It is also constant in every vessel. Larger values of \(\gamma\), up to
+\(1.4\cdot10^{4}\), are used to test the solver.</li>
+</ul>
+<!--p>The rescaling: the lengths are in units of \(l = 1\ \mathrm{mm}\),
+\(\ a = \dfrac{\pi r^4 l^2}{8\mu\kappa_0}\), \(\ \gamma = \dfrac{L_p\,l}{\kappa_0}\), where \(\mu\) is the viscosity of the
+blood and \(L_p\) is the conductivity of the walls.</p>
+-->
+</section>
+
+<hr />
+<section id="network">
+<h2>The network parameters (taken from the dataset and using some well known formulae)</h2>
+<p>The viscosity in every vessel, and from it the coefficient \(a\), is computed by Poiseuille's law,
+\(\mu = \dfrac{\pi d^4\left(p_0-p_1\right)}{128\,\ell Q}\), from the diameter \(d\), the length \(\ell\), the flow rate
+\(Q\) and the pressures \(p_0\), \(p_1\) at the ends of the vessel, which are all in the dataset.</p>
+<table class="par">
+<thead><tr><th>parameter</th><th></th><th>unit</th><th>smallest</th><th>median</th><th>largest</th></tr></thead>
+<tbody>
+<tr><td>radius of the vessels</td><td></td><td>\(\mu\mathrm{m}\)</td><td>1.5</td><td>2.4</td><td>24</td></tr>
+<tr><td>length of the vessels</td><td>\(\ell\)</td><td>\(\mu\mathrm{m}\)</td><td>0.52</td><td>41</td><td>532</td></tr>
+<tr><td>viscosity of the blood</td><td>\(\mu\)</td><td>\(\mathrm{Pa}\,\mathrm{s}\)</td><td>0.0015</td><td>0.0054</td><td>0.011</td></tr>
+<tr><td>pressure at the 693 ends</td><td></td><td>\(\mathrm{Pa}\)</td><td>2660</td><td>4685</td><td>10640</td></tr>
+<tr><td>sides of the box</td><td></td><td>\(\mathrm{mm}\)</td><td colspan="3">1.11 &times; 1.13 &times; 1.30</td></tr>
+<tr><td>unit of length</td><td>\(l\)</td><td>\(\mathrm{mm}\)</td><td colspan="3">1</td></tr>
+<tr><td>conductivity of the tissue</td><td>\(\kappa_0\)</td><td>\(\mathrm{m}^2/(\mathrm{Pa}\,\mathrm{s})\)</td><td colspan="3">\(1.5\cdot10^{-14}\)</td></tr>
+<tr><td>conductivity of the walls</td><td>\(L_p\)</td><td>\(\mathrm{m}/(\mathrm{Pa}\,\mathrm{s})\)</td><td colspan="3">\(2.0\cdot10^{-13}\)</td></tr>
+</tbody>
+<tbody>
+<tr class="group"><td colspan="6">rescaled, without units</td></tr>
+<tr><td>radius of the vessels</td><td>\(r\)</td><td></td><td>0.0015</td><td>0.0024</td><td>0.024</td></tr>
+<tr><td>conductance of the vessels</td><td>\(a\)</td><td></td><td>0.017</td><td>0.17</td><td>3700</td></tr>
+<tr><td>conductivity of the tissue</td><td>\(\kappa\)</td><td></td><td colspan="3">1</td></tr>
+<tr><td>coupling</td><td>\(\gamma\)</td><td></td><td colspan="3">0.014</td></tr>
+</tbody>
+</table>
+</section>
+
+<hr />
+<section id="tests">
+<h2>Numerical tests</h2>
+<p><strong>The mesh of the tissue</strong> starts from a box divided into 6 tetrahedra. A (closed) tetrahedron containing more than one
+point of the network is refined by bisection, until there are no such tetrahedra, but with at most 45 levels of refinement.
+In all four tests there are more unknowns in the tissue than in the network.</p>
+<figure>
+<img src="brain_mesh.gif" alt="Refinement of the tissue mesh around the network of vessels" />
+<figcaption>The mesh of the tissue, shown in one half of the box, and the network, shown in the other half.</figcaption>
+</figure>
+<p><strong>Test networks.</strong> The full network has all points of the dataset. The other three
+have fewer points: in a vessel we remove points that are less than 40, 20 or 10 \(\mu\mathrm{m}\) apart. The two ends of
+every vessel are always kept, so all four networks have the same 13,894 vessels and the same end junctions.
+<strong>Note</strong>: Such a setup produces different meshes and different matrices which are not refinements of each
+other.</p>
+<table class="par">
+<thead><tr><th>network</th><th>40 \(\mu\mathrm{m}\)</th><th>20 \(\mu\mathrm{m}\)</th><th>10 \(\mu\mathrm{m}\)</th><th>full</th></tr></thead>
+<tbody>
+<tr><td>points of the network</td><td>19,654</td><td>37,607</td><td>72,124</td><td>630,904</td></tr>
+<tr><td>tetrahedra</td><td>417,254</td><td>734,660</td><td>1,284,516</td><td>24,664,048</td></tr>
+<tr><td>unknowns, tissue</td><td>75,590</td><td>133,218</td><td>231,036</td><td>4,437,095</td></tr>
+<tr><td>unknowns, network</td><td>18,961</td><td>36,914</td><td>71,431</td><td>630,211</td></tr>
+</tbody>
+</table>
+</section>
+
+<hr />
+<section id="solver">
+<h2>The metric AMG preconditioner</h2>
+<p>The system is solved by the conjugate gradient method. The preconditioner is one V-cycle of the metric AMG
+[<a href="#BHKMZ2024">BHKMZ2024</a>], with
+classical AMG coarsening [<a href="#BMR1985">BMR1985</a>] of the tissue and of the network separately, and with the Schwarz smoother
+on every level. To reduce excessive overlap between Schwarz blocks on coarser levels,
+from the third level on, we use the block of a vertex from the network only if this vertex
+belongs to no other block.</p>
+<p>The table shows the condition number of the preconditioned matrix and, in parentheses, the number of iterations, for
+\(\gamma\) from the measured value \(1.4\cdot10^{-2}\) up to \(10^6\) times this value:</p>
+<table class="par">
+<thead><tr><th>\(\gamma\)</th><th>40 \(\mu\mathrm{m}\)</th><th>20 \(\mu\mathrm{m}\)</th><th>10 \(\mu\mathrm{m}\)</th><th>full</th></tr></thead>
+<tbody>
+<tr><td>\(1.4\cdot10^{-2}\)</td><td>2.5 (4)</td><td>1.6 (4)</td><td>1.4 (4)</td><td>1.2 (4)</td></tr>
+<tr><td>\(1.4\)</td><td>1.9 (5)</td><td>2.0 (5)</td><td>2.2 (5)</td><td>3.0 (6)</td></tr>
+<tr><td>\(1.4\cdot10^{2}\)</td><td>1.8 (6)</td><td>1.7 (6)</td><td>1.8 (6)</td><td>1.7 (5)</td></tr>
+<tr><td>\(1.4\cdot10^{4}\)</td><td>1.9 (6)</td><td>2.0 (7)</td><td>2.1 (7)</td><td>7.6 (12)</td></tr>
+</tbody>
+</table>
+<p class="note">The iterations stop when \(\left(\left(Br,r\right)/\left(Br_0,r_0\right)\right)^{1/2}\le10^{-6}\), where \(r\) is the
+residual, \(r_0\) is the first residual, and \(B\) is the preconditioner. The condition number is estimated from the
+coefficients of the conjugate gradient method.</p>
+</section>
+
+<hr />
+<section id="run">
+<h2>How to run the example</h2>
+<p>Let <code>HAZMATH_HOME</code> be the directory of HAZmath. Install HAZmath with its Python package
+<code>haznicsx</code>, SuiteSparse and LAPACK:</p>
+<pre>
+cd $HAZMATH_HOME
+python3 -m pip install --user --break-system-packages . -C cmake.define.USE_SUITESPARSE=ON -C cmake.define.USE_LAPACK=ON
+python3 -m pip install --user --break-system-packages scipy
+</pre>
+<p>In a virtual environment, leave out <code>--user --break-system-packages</code>.</p>
+<p>If <code>ZIP</code> is the path to the dataset file,
+setting up the problem and solving it numerically can be done as follows:</p>
+<pre>
+cd $HAZMATH_HOME/examples/xd_1d_models
+export OMP_NUM_THREADS=1
+python3 run_brain_solver.py --zip $ZIP --spacing 10
+python3 run_brain_solver.py --zip $ZIP
+</pre>
+<p>The first command is for the 10 \(\mu\mathrm{m}\) network, and the second one for the full network. The script takes the
+network from the dataset, makes the mesh, assembles the matrix, and solves the system for the four values of \(\gamma\) in
+the table. Other values are given with <code>--gamma</code>.</p>
+</section>
+
+<hr />
+<section id="references">
+<h2>References</h2>
+<p class="ref" id="BMR1985">[BMR1985] A. Brandt, S. McCormick, and J. Ruge,
+<em>Algebraic multigrid (AMG) for sparse matrix equations</em>,
+in Sparsity and its Applications (D. J. Evans, ed.), Cambridge University Press, Cambridge, 1985, 257&ndash;284.</p>
+<p class="ref" id="BHKMZ2024">[BHKMZ2024] A. Budi&scaron;a, X. Hu, M. Kuchta, K.-A. Mardal, and L. Zikatanov,
+<em>Algebraic multigrid methods for metric-perturbed coupled problems</em>,
+SIAM J. Sci. Comput. 46 (2024), A1461&ndash;A1486,
+<a href="https://doi.org/10.1137/23M1572076">doi:10.1137/23M1572076</a>.</p>
+</section>
+
+<hr />
+<p class="ack"><strong>Acknowledgement.</strong> The scripts, the linking with the HAZmath library, the
+computations, and the animation on this page were prepared with the help of Claude Opus 5.6 (Anthropic).</p>
+<hr />
+<div class="footer">
+<p><a href="../">[HAZmath]</a></p>
+<p><em>&copy; HAZmath (2007--present)</em></p>
+</div>
+</div>
+  </body>
+</html>

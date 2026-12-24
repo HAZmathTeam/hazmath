@@ -668,3 +668,94 @@ def test_metric_amg_invalid(dofs, options, error, message, poisson_2d):
     A = haznicsx.csr_from_scipy(poisson_2d(8))
     with pytest.raises(error, match=message):
         haznicsx.metric_amg(A, dofs, _metric_param(**options))
+
+
+def _coupled_groups(A: sp.csr_matrix, gamma: float) -> tuple[sp.csr_matrix, int]:
+    """A and a path graph, with p = (average of 3 unknowns of u) for large gamma."""
+    n, m = A.shape[0], A.shape[0] // 8
+    rows = np.repeat(np.arange(m), 3)
+    cols = (rows + np.tile([0, 1, 2], m)) % n
+    T = sp.csr_matrix((np.full(3 * m, 1 / 3), (rows, cols)), (m, n))
+    L = sp.diags([-np.ones(m - 1), np.full(m, 2.0), -np.ones(m - 1)], [-1, 0, 1])
+    M = sp.bmat([[A + gamma * T.T @ T, -gamma * T.T], [-gamma * T, 10 * L + gamma * sp.eye(m)]])
+    return M.tocsr(), n
+
+
+@pytest.mark.parametrize("gamma", [1e-2, 1.0, 1e2, 1e4])
+def test_metric_amg_two_groups(gamma, poisson_2d, pcg):
+    A, n0 = _coupled_groups(poisson_2d(48), gamma)
+    b = np.random.default_rng(6).random(A.shape[0])
+    B = haznicsx.metric_amg(haznicsx.csr_from_scipy(A), n0=n0)
+    x, its = pcg(A, b, B.apply)
+    assert its < 20
+    np.testing.assert_allclose(x, spla.spsolve(A.tocsc(), b), rtol=1e-5)
+    # symmetric and positive
+    y, z = np.random.default_rng(7).random((2, A.shape[0]))
+    By, Bz = np.zeros_like(y), np.zeros_like(z)
+    B.apply(y, By)
+    B.apply(z, Bz)
+    assert y @ Bz == pytest.approx(z @ By, rel=1e-9)
+    assert y @ By > 0
+
+
+@pytest.mark.parametrize(
+    "n0, dofs, options, message",
+    [
+        (0, None, {}, "n0"),
+        (64, None, {}, "n0"),
+        (32, [40], {}, "not both"),
+        (32, None, {"AMG_type": haznicsx.UA_AMG}, "C_AMG"),
+        (32, None, {"cycle_type": haznicsx.W_CYCLE}, "V_CYCLE"),
+    ],
+)
+def test_metric_amg_two_groups_invalid(n0, dofs, options, message, poisson_2d):
+    A = haznicsx.csr_from_scipy(poisson_2d(8))
+    param = _metric_param(**{"AMG_type": haznicsx.C_AMG, "cycle_type": haznicsx.V_CYCLE, **options})
+    with pytest.raises(ValueError, match=message):
+        haznicsx.metric_amg(A, dofs, param, n0=n0)
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("max_points", [1, 3])
+def test_mesh_around_points(dim, max_points):
+    points = np.random.default_rng(0).random((60, dim))
+    x, cells = haznicsx.mesh_around_points(points, max_points)
+    assert x.shape[1] == dim and cells.shape[1] == dim + 1
+    np.testing.assert_array_equal(np.unique(cells), np.arange(len(x)))
+    # the box of the points, enlarged by 1/10 on every side
+    lo, hi = points.min(0), points.max(0)
+    np.testing.assert_allclose(x.min(0), lo - 0.1 * (hi - lo))
+    np.testing.assert_allclose(x.max(0), hi + 0.1 * (hi - lo))
+    # the simplices fill the box
+    edges = x[cells[:, 1:]] - x[cells[:, :1]]
+    volume = np.abs(np.linalg.det(edges)) / (2 if dim == 2 else 6)
+    assert volume.min() > 0
+    np.testing.assert_allclose(volume.sum(), np.prod(1.2 * (hi - lo)))
+    # conforming: every face is in one or two simplices, and in one only on the boundary
+    faces = np.sort(np.concatenate([np.delete(cells, k, axis=1) for k in range(dim + 1)]), axis=1)
+    faces, count = np.unique(faces, axis=0, return_counts=True)
+    assert count.max() == 2
+    f = x[faces[count == 1]]
+    on_side = np.isclose(f, x.min(0)).all(1) | np.isclose(f, x.max(0)).all(1)
+    assert on_side.any(1).all()
+    # the number of points strictly inside every simplex
+    bary = np.linalg.solve(edges.transpose(0, 2, 1)[:, None], (points - x[cells[:, :1]])[..., None])[..., 0]
+    inside = (bary > 0).all(-1) & (bary.sum(-1) < 1)
+    assert inside.sum(1).max() <= max_points
+
+
+@pytest.mark.parametrize(
+    "points, options, message",
+    [
+        (np.zeros((0, 3)), {}, "no points"),
+        (np.ones((3, 4)), {}, "2 or 3 columns"),
+        (np.ones(3), {}, "two-dimensional"),
+        ([[0.0, 0.0], [1.0, np.nan]], {}, "finite"),
+        ([[0.0, 0.0], [1.0, 0.0]], {}, "constant"),
+        ([[0.0, 0.0], [1.0, 1.0]], {"max_points": 0}, "max_points"),
+        ([[0.0, 0.0], [1.0, 1.0]], {"max_levels": -1}, "max_levels"),
+    ],
+)
+def test_mesh_around_points_arguments(points, options, message):
+    with pytest.raises(ValueError, match=message):
+        haznicsx.mesh_around_points(points, **options)

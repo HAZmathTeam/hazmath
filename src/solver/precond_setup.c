@@ -1004,3 +1004,68 @@ precond* create_precond_metric_amg_dcsr(dCSRmat *A,
 
     return pc;
 }
+
+/**
+ * \fn static void precond_metric_rs_amg(REAL *r, REAL *z, void *data)
+ * \brief One V-cycle for the hierarchy of create_precond_metric_rs_amg_dcsr
+ */
+static void precond_metric_rs_amg(REAL *r, REAL *z, void *data)
+{
+    precond_data *pcdata = (precond_data*)data;
+    AMG_param amgparam;
+    param_amg_init(&amgparam);
+    param_prec_to_amg(&amgparam, pcdata);
+    rs_amg_vcycle_precond(pcdata->mgl_data, &amgparam, r, z);
+}
+
+/**
+ * \brief Set up the metric AMG preconditioner with classical coarsening for a
+ *        matrix A (copied) with two coupled groups of unknowns, [0,n0) and [n0,n)
+ *
+ * One V-cycle: the two groups are coarsened separately, and the Schwarz smoother
+ * on the first amgparam->Schwarz_levels levels has blocks around the unknowns in
+ * [n0,n), see rs_metric_amg_build_hierarchy. Free it with
+ * free_precond_metric_rs_amg.
+ *
+ * \return the preconditioner, or NULL if n0 is not between 1 and n-1
+ */
+precond* create_precond_metric_rs_amg_dcsr(dCSRmat *A, const INT n0, AMG_param *amgparam)
+{
+    if (n0 < 1 || n0 >= A->row) return NULL;
+
+    precond *pc = (precond*)calloc(1, sizeof(precond));
+    precond_data *pcdata = (precond_data*)calloc(1, sizeof(precond_data));
+    REAL setup_start, setup_end;
+    get_time(&setup_start);
+
+    AMG_data *mgl = amg_data_create(amgparam->max_levels);
+    rs_metric_amg_build_hierarchy(mgl, amgparam, A, n0); // copies A
+
+    param_amg_to_prec(pcdata, amgparam);
+    pcdata->max_levels = mgl[0].num_levels;
+    pcdata->mgl_data = mgl;
+
+    pc->data = pcdata;
+    pc->fct = precond_metric_rs_amg;
+    get_time(&setup_end);
+    pc->setup_time = setup_end - setup_start;
+    if (amgparam->print_level > PRINT_NONE)
+        print_cputime("Metric AMG (classical coarsening) setup", pc->setup_time);
+    return pc;
+}
+
+/**
+ * \brief Free a whole preconditioner made by create_precond_metric_rs_amg_dcsr,
+ * the preconditioner itself included.
+ */
+void free_precond_metric_rs_amg(precond *pc)
+{
+    if (pc == NULL) return;
+    precond_data *pcdata = (precond_data*)pc->data;
+    if (pcdata) {
+        rs_amg_free(pcdata->mgl_data); // and mgl_data
+        free(pcdata->amli_coef);
+        free(pcdata);
+    }
+    free(pc);
+}

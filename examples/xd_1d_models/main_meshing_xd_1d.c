@@ -22,7 +22,6 @@ INT xd_1d_lib(const long long dimbig_in, const long long max_nodes_ll,
               const long long ref_levels_ll, const char* idir, const char* odir) {
   INT dimbig = (INT)dimbig_in, max_nodes_in = (INT)max_nodes_ll,
       ref_levels_in = (INT)ref_levels_ll;
-  INT j, k;
   data_1d g;
   //init 1d struct
   /* fprintf(stdout,"\n%%%%%%In %s:\n%%%%%%DIMBIG=%lld\nMAX_NODES=%lld\nREF_LEVELS=%lld\nINPUT=%s\nOUTPUT=%s", \ */
@@ -72,61 +71,13 @@ INT xd_1d_lib(const long long dimbig_in, const long long max_nodes_ll,
   //
   //  fprintf(stdout,"\n%%%%Meshing in dimension=%lld ...",(long long )dim);
   clock_t clk_3dmesh_start = clock();
-  scomplex** sc_all = mesh_cube_init(dim, (INT)1, (INT)0); //number of divisions =1
-  scomplex* sc_dimbig = sc_all[0];
-  scomplex* sctop = NULL;
-  ivector marked;
-  void* all = NULL;
-  INT kmarked;
   INT nstar = sc_dim->nv;
   REAL* xstar = calloc(nstar * dim, sizeof(REAL));
   memcpy(xstar, sc_dim->x, nstar * dim * sizeof(REAL));
   if (sc_dim) haz_scomplex_free(sc_dim);
-  iCSRmat node_ins;
-  init_pts(dim, nstar, xstar, sc_dimbig, (REAL)1.1);// scale by 1.1 to
-                                                      // contain the
-                                                      // network's
-                                                      // interpolationm
-                                                      // radius.
-  node_ins = icsr_create(0, 0, 0);// sparse matrix giving the correspondence: (1d-node)->(3d-simplex)
-  //
-  INT max_nodes = max_nodes_in, ref_levels = ref_levels_in;
-  if (max_nodes_in <= 0) max_nodes = 1;
-  for (j = 0; j < ref_levels; j++) {
-    sctop = scfinest(sc_dimbig);
-    /* MARK: marked is an ivector with num.rows=the number of
-     *       simplices; its componenets are nonzero if the simplex
-     *       is marked for refinement and 0 if it is not marked for
-     *       refinement.
-     */
-    marked = mark_around_pts(sctop, sc_dimbig, nstar, xstar, &node_ins, (const INT)max_nodes);
-    kmarked = 0;
-    for (k = 0; k < marked.row; ++k)
-      if (marked.val[k]) kmarked++;
-    fprintf(stdout,
-            "\n|lvl=%2lld|simplices[%2lld:%2lld]=%12lld|simplices[%2lld]=%"
-            "12lld|vertices[%2lld]=%12lld|marked=%lld",
-            (long long int)j, 0LL, (long long int)j,
-            (long long int)sc_dimbig->ns, (long long int)j,
-            (long long int)sctop->ns, (long long int)j,
-            (long long int)sc_dimbig->nv, (long long int)kmarked);
-    fflush(stdout);
-    refine(1, sc_dimbig, &marked);
-    if (!kmarked) {
-      fprintf(stdout,
-              "\nDone:There were no simplices containing > %lld points from the 1d network.\n",
-              (long long)(max_nodes));
-      ivec_free(&marked);
-      haz_scomplex_free(sctop);
-      break;
-    }
-  }
-  icsr_free(&node_ins);
+  scomplex** sc_all = mesh_around_points(dim, nstar, xstar, max_nodes_in, ref_levels_in, 1);
+  scomplex* sc_dimbig = sc_all[0];
   free(xstar);
-  free(all);
-  /*  MAKE sc to be the finest grid only */
-  //  icsr_write_icoo("parent_v.zcoo",sc_dimbig->parent_v);
-  scfinalize(sc_dimbig, NULL, (INT)1);
   //
   clock_t clk_3dmesh_end = clock();
   //

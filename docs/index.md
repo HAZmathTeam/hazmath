@@ -21,6 +21,7 @@ title: HAZmath
 
 - [**Convection-diffusion problems**](convection_diffusion/): monotone EAFE discretization and the multigrid method based on graph matching, with convergence histories, coarsening, and ordering.
 - [**Adaptive finite elements**](adaptive/): a posteriori error estimates and adaptive refinement.
+- [**3D-1D test problem**](brain_network/): a one-dimensional problem on a network of vessels coupled with a three-dimensional problem in the tissue around it, solved with metric AMG.
 
 ---
 

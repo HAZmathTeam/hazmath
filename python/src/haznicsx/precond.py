@@ -84,6 +84,7 @@ def metric_amg(
     A: CSRMatrix,
     interface_dofs: npt.ArrayLike | None = None,
     param: AMGParam | None = None,
+    n0: int | None = None,
 ) -> Precond:
     """Metric AMG preconditioner, for problems coupled through an interface.
 
@@ -92,6 +93,15 @@ def metric_amg(
     around each interface dof: the dofs at distance at most
     ``abs(param.Schwarz_maxlvl)`` in the graph of ``A``. The dofs in none of
     these blocks are smoothed one by one.
+
+    With ``n0``, the unknowns before ``n0`` and the ones from ``n0`` on are two
+    coupled groups, as the 3D and the 1D unknowns in a 3D-1D problem. The
+    preconditioner is then one V-cycle with classical (Ruge-Stuben) coarsening
+    of the two groups separately. The block of an unknown ``i >= n0`` has
+    ``i``, all unknowns of the first group coupled to ``i``, and all of the
+    second group coupled to these. The first two levels have the blocks of all
+    ``i >= n0``, the others only of the ``i`` which are in no earlier block.
+    The coarsening stops when a block has more than half of the unknowns.
 
     Args:
         A: The matrix of the whole (coupled) problem. HAZmath copies it
@@ -102,22 +112,33 @@ def metric_amg(
             is negative.
         param: AMG parameters, with ``Schwarz_levels`` at least 1. ``None``
             means the HAZmath defaults with ``Schwarz_levels = 1`` and
-            ``Schwarz_type = SCHWARZ_SYMMETRIC``.
+            ``Schwarz_type = SCHWARZ_SYMMETRIC``. With ``n0``,
+            ``AMG_type`` has to be ``C_AMG`` and ``cycle_type`` ``V_CYCLE``;
+            ``None`` then means these, and Schwarz on every level.
+        n0: Number of unknowns in the first group, not together with
+            ``interface_dofs``.
 
     Returns:
         The preconditioner.
 
     Raises:
         ValueError: If ``A`` is not square or not valid CSR,
-            ``interface_dofs`` is empty, out of range or has duplicates, or
+            ``interface_dofs`` is empty, out of range or has duplicates,
+            ``n0`` is out of range or given with ``interface_dofs``, or
             ``param`` has a value that HAZmath cannot handle.
         TypeError: If ``interface_dofs`` are not integers.
         RuntimeError: If the HAZmath setup fails.
     """
     if param is None:
-        param = AMGParam.from_dict(
-            {"Schwarz_levels": 1, "Schwarz_type": _hz.SCHWARZ_SYMMETRIC}
-        )
+        options = {"Schwarz_levels": 1, "Schwarz_type": _hz.SCHWARZ_SYMMETRIC}
+        if n0 is not None:
+            options |= {
+                "AMG_type": _hz.C_AMG,
+                "cycle_type": _hz.V_CYCLE,
+                "smoother": _hz.SMOOTHER_GS,
+                "Schwarz_levels": AMGParam().max_levels,
+            }
+        param = AMGParam.from_dict(options)
     if interface_dofs is not None:
         dofs = np.asarray(interface_dofs)
         if dofs.size and not np.issubdtype(dofs.dtype, np.integer):
@@ -126,7 +147,7 @@ def metric_amg(
         if dofs.size and (dofs.min() < 0 or dofs.max() >= A.shape[0]):
             raise ValueError("Interface dof out of range")
         interface_dofs = np.ascontiguousarray(dofs, dtype=f"i{_hz.INT_SIZE}")
-    return _hz.metric_amg(A, interface_dofs, param)
+    return _hz.metric_amg(A, interface_dofs, param, n0)
 
 
 def hx_curl(
