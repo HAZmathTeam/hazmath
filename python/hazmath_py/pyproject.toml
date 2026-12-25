@@ -1,0 +1,37 @@
+# Builds libhazmath and the hazmath_py Python package, from the repository root:
+#   python3 -m pip install ./python/hazmath_py
+# libhazmath is linked statically into the extension. HAZmath options are
+# passed as CMake definitions, e.g.
+#   python3 -m pip install ./python/hazmath_py -C cmake.define.USE_SUITESPARSE=ON
+[build-system]
+requires = ["scikit-build-core>=0.11", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "hazmath_py"
+version = "0.1.0"
+description = "Python interface to HAZmath"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "HAZmath developers" }]
+dependencies = ["numpy", "scipy"]
+
+[project.urls]
+repository = "https://github.com/HAZmathTeam/hazmath"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.version = ">=3.21"
+# the CMakeLists.txt of HAZmath
+cmake.source-dir = "../.."
+wheel.packages = ["src/hazmath_py"]
+
+[tool.scikit-build.cmake.define]
+HAZMATH_PYTHON_PACKAGE = "hazmath_py"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

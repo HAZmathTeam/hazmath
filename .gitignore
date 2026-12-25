@@ -48,6 +48,7 @@ examples/haznicsx/*.pvd
 examples/haznicsx/*.vtu
 examples/haznicsx/results/
 examples/xd_1d_models/input/solver.input
+examples/eafe_conv_diff/figures/
 .vscode/
 # CI and formatting configuration
 !.github/

@@ -505,10 +505,16 @@ if(NOT SHARED)
   target_link_libraries(hazmath PUBLIC "$<INSTALL_INTERFACE:${XLIBS_TO_EXPORT}>")
 endif()
 
-# the haznicsx Python package, for "pip install ." from the repository root;
-# libhazmath itself is not installed then
+# the Python packages: haznicsx, for "pip install ." from the repository root,
+# or hazmath_py, for "pip install ./python/hazmath_py", which sets
+# HAZMATH_PYTHON_PACKAGE; libhazmath itself is not installed then
+set(HAZMATH_PYTHON_PACKAGE "haznicsx" CACHE STRING "Python package to build with pip")
 if(SKBUILD)
-  add_subdirectory(python)
+  if(HAZMATH_PYTHON_PACKAGE STREQUAL "hazmath_py")
+    add_subdirectory(python/hazmath_py)
+  else()
+    add_subdirectory(python)
+  endif()
   return()
 endif()
 

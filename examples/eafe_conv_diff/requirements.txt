@@ -1,0 +1,10 @@
+# The versions that make_figures.py needs to draw the pictures of
+# https://hazmathteam.github.io/hazmath/convection_diffusion/ with the same bytes.
+# Python 3.12; use a virtual environment.
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2
+pillow==13.0.0
+contourpy==1.4.0
+fonttools==4.69.1
+kiwisolver==1.5.1

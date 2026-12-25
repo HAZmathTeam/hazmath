@@ -102,6 +102,7 @@
         #page .grid { grid-template-columns: 1fr; }
         #page figure.single { width: auto; }
       }
+      #page pre { margin: 8px 10px; padding: 8px 12px; background: #f7f7f7; border: 1px solid #ddd; overflow-x: auto; font-size: 0.9em; }
       #page .note { font-size: 0.9em; color: #555; }
 
       #page .ack { font-size: 0.95em; color: #444; }
@@ -120,7 +121,7 @@ whose stiffness matrix is an M-matrix for any \(\alpha>0\) and \(\beta\) wheneve
 of the Laplacian is one (in 2D, on Delaunay meshes). The linear systems are solved by GMRES
 preconditioned with the multigrid method based on graph matching <a href="#KXZ2003">[KXZ2003]</a>, implemented in
 <a href="https://hazmathteam.github.io/hazmath/">HAZmath</a> (<code>src/solver/haz_kxz.c</code>;
-driver <code>examples/eafe_conv_diff</code>). One cycle:</p>
+driver <code>examples/eafe_conv_diff</code>). One W-cycle:</p>
 <p class="loop"><span>order</span><b>&rarr;</b><span>smooth</span><b>&rarr;</b><span>restrict</span><b>&rarr;</b><span>coarse solve (twice)</span><b>&rarr;</b><span>prolong</span><b>&rarr;</b><span>smooth</span></p>
 <ul class="facts">
 <li><strong>Coarsening:</strong> a matching of the graph of the matrix (the heaviest edge,
@@ -131,11 +132,13 @@ so the number of unknowns at least halves on every level.</li>
 <li><strong>Smoother:</strong> one forward Gauss&ndash;Seidel sweep in the order of the strongly connected
 components (Tarjan's algorithm) of the graph in which each pair \(a_{ij},a_{ji}\) keeps only the
 larger entry; for a flow without closed streamlines this follows the flow.</li>
-<li><strong>Cycle:</strong> W-cycle, coarsening until the matrix is diagonal. No parameters.</li>
+<li><strong>Cycle:</strong> W-cycle. The coarsening stops when there are at most 100 unknowns, and there the system
+is solved with a sparse direct solver.</li>
 </ul>
 <p class="toc">Contents: <a href="#histories">Convergence histories</a> &middot;
 <a href="#coarsening">Coarsening</a> &middot; <a href="#ordering">Ordering</a> &middot;
-<a href="#problems">Test problems</a> &middot; <a href="#references">References</a></p>
+<a href="#problems">Test problems</a> &middot; <a href="#run">How to run the examples</a> &middot;
+<a href="#references">References</a></p>
 
 <hr />
 <section id="histories">
@@ -148,7 +151,7 @@ the unit cube; see <a href="#problems">Test problems</a>.</p>
 <img src="kxz_histories.gif" alt="Convergence histories of GMRES with the graph matching multigrid" />
 <figcaption>Iterations to \(10^{-8}\): [KXZ2003] case A 3&ndash;13, case D 16&ndash;24;
 [KXZ2004] Example 4.1 13&ndash;38, Example 4.4 14&ndash;27; rotating flow on the unit cube, levels
-4&ndash;8 (up to 16,974,593 unknowns), 18&ndash;38.</figcaption>
+4&ndash;8 (up to 16,974,593 unknowns), 18&ndash;37.</figcaption>
 </figure>
 <p class="note">For all eight test problems of <a href="#KXZ2003">[KXZ2003]</a> and
 <a href="#KXZ2004">[KXZ2004]</a>, with \(J\le 10\) (up to 1,050,625 unknowns), and for the rotating flow
@@ -166,7 +169,8 @@ aggregates. On the first level the matched edges are the strongest couplings, wh
 flow; the Dirichlet vertices (grey) are not coarsened.</p>
 <figure class="single">
 <img src="kxz_coarsening.gif" alt="Graphs and matchings of the graph matching multigrid, level by level" />
-<figcaption>Number of vertices: 225 &rarr; 112 &rarr; 55 &rarr; 27 &rarr; 13 &rarr; 6 &rarr; 3 &rarr; 1.</figcaption>
+<figcaption>Number of vertices: 225 &rarr; 112 &rarr; 55 &rarr; 27 &rarr; 13 &rarr; 6 &rarr; 3 &rarr; 1.
+For the picture the coarsening is continued to one vertex; the solver stops at 55.</figcaption>
 </figure>
 </section>
 
@@ -192,8 +196,8 @@ one component with the 225 interior vertices (orange).</figcaption>
 centered at \((\tfrac12,\tfrac12)\).</p>
 <ul class="facts">
 <li><strong><a href="#KXZ2003">[KXZ2003]</a>:</strong> \(\beta=(2-2xy,\ 5e^y\cos 3\pi x)\),
-\(f=10(x-\cos 2\pi y)\); case A: \(\alpha=10^{-3}\); B: \(\alpha=10^{-6}\);
-C: \(\alpha=10^{-3}\) in \(\Omega_0\), \(10^{-6}\) outside; D: \(\alpha=1\) in \(\Omega_0\), \(10^{-6}\) outside.</li>
+\(f=10(x-\cos 2\pi y)\); case <strong>A:</strong> \(\alpha=10^{-3}\); <strong>B:</strong> \(\alpha=10^{-6}\);
+<strong>C:</strong> \(\alpha=10^{-3}\) in \(\Omega_0\), \(10^{-6}\) outside; <strong>D:</strong> \(\alpha=1\) in \(\Omega_0\), \(10^{-6}\) outside.</li>
 <li><strong><a href="#KXZ2004">[KXZ2004]</a>,</strong> \(f=1\): Examples 4.1 and 4.2,
 \(\beta=(4x^2-y^2-4y,\ 10(2x-y)\sin 8(x-y))\) with \(\alpha=10^{-2}\) and \(10^{-3}\);
 Example 4.3, \(\alpha=1\) for \(x\le\tfrac12\), \(10^{-1}\) for \(x>\tfrac12\),
@@ -203,6 +207,49 @@ Example 4.4, \(\alpha=1\), \(\beta=((x^2-2y)y^2,\ 1000(e^x+2y))\) in \(\Omega_0\
 <li><strong>Rotating flow</strong> on the unit square and on the unit cube: \(\alpha=1\), \(f=1\),
 \(\beta=-10^3\,(-(y-\tfrac12),\,x-\tfrac12,\,0)\).</li>
 </ul>
+</section>
+
+<hr />
+<section id="run">
+<h2>How to run the examples</h2>
+<p>Let <code>HAZMATH_HOME</code> be the directory of HAZmath. Install HAZmath with its Python package
+<code>hazmath_py</code>, SuiteSparse and LAPACK:</p>
+<pre>
+cd $HAZMATH_HOME
+python3 -m pip install --user --break-system-packages ./python/hazmath_py -C cmake.define.USE_SUITESPARSE=ON -C cmake.define.USE_LAPACK=ON
+python3 -m pip install --user --break-system-packages matplotlib
+</pre>
+<p>In a virtual environment, leave out <code>--user --break-system-packages</code>. The second command is
+needed only for the plots of the convergence histories.</p>
+<p>The test problems on this page can then be solved as follows:</p>
+<pre>
+cd $HAZMATH_HOME/examples/eafe_conv_diff
+export OMP_NUM_THREADS=1
+python3 run_conv_diff.py
+python3 run_conv_diff.py --problem A D 4.1 4.4 --levels 6 7 8 9 10 --plot histories.png
+python3 run_conv_diff.py --problem cube --levels 4 5 6
+</pre>
+<p>The first command solves all the problems on coarser grids. The second one is for the convergence
+histories in 2D shown above, and the third one is for the rotating flow on the unit cube. The names of the
+problems are <code>A B C D</code> for <a href="#KXZ2003">[KXZ2003]</a>, <code>4.1 4.2 4.3 4.4</code> for
+<a href="#KXZ2004">[KXZ2004]</a>, and <code>square</code> and <code>cube</code> for the rotating flow.
+With <code>--levels</code> \(J\) the mesh size is \(h=2^{-J}\). The script makes the mesh, assembles the
+matrix, and prints the number of iterations of GMRES and of the multigrid method alone.</p>
+<p>The pictures on this page are made by <code>make_figures.py</code>. To get exactly the same files, use a
+virtual environment with the versions of the Python packages in <code>requirements.txt</code>:</p>
+<pre>
+cd $HAZMATH_HOME/examples/eafe_conv_diff
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+python3 -m pip install ../../python/hazmath_py -C cmake.define.USE_SUITESPARSE=ON -C cmake.define.USE_LAPACK=ON
+export OMP_NUM_THREADS=1
+python3 make_figures.py
+</pre>
+<p>The pictures are in the folder <code>figures</code>, and the script compares them, byte by byte, with the files of
+this page. The rotating flow on the unit cube on level 8 needs about 16 GB of memory; with
+<code>--max-cube-level 7</code> it is left out, and then the picture of the histories is different. Everything together
+takes about 12 minutes.</p>
 </section>
 
 <hr />

@@ -9,11 +9,11 @@ title: HAZmath
 
 **Contributors:**
 
-- ***HAZNICS (HAZMATH+FEniCS) and Python interface:*** Ana Budisa (Simula, Norway), Miroslav Kuchta (Simula, Norway), Kent-Andre Mardal (Simula, Univ Oslo, Norway).
-- ***Python package haznicsx (DOLFINx and PETSc):*** Jørgen S. Dokken (Simula, Norway).
-- ***Rational Approximation of Functions***: Clemens Hofreither (RICAM, Austrian Academy of Sciences)
-- ***Grid refinement and adaptive FE***: Yuwen Li (Penn State)
-- ***Geometric MultiGrid:*** Johannes Kraus (Universitat Duisburg-Essen, Germany), Peter Ohm (Sandia), Yunrong Zhu (Idaho State).
+- ***HAZNICS (HAZMATH+FEniCS) and Python interface:*** [Ana Budisa](https://scholar.google.com/citations?user=GKcq1lIAAAAJ&hl=en) (Expert Analytics, Norway), [Miroslav Kuchta](https://scholar.google.com/citations?user=NN7zHvYAAAAJ&hl=en) (Simula, Norway), [Kent-Andre Mardal](https://scholar.google.com/citations?user=HvwhCysAAAAJ&hl=en) (Simula, Univ Oslo, Norway).
+- ***Python package haznicsx (DOLFINx and PETSc):*** [Jørgen S. Dokken](https://scholar.google.com/citations?user=hfeXoYMAAAAJ&hl=en) (Simula, Norway).
+- ***Rational Approximation of Functions***: [Clemens Hofreither](https://scholar.google.com/citations?user=7AbCHowAAAAJ&hl=en) (Dynatrace, Austria)
+- ***Grid refinement and adaptive FE***: [Yuwen Li](https://scholar.google.com/citations?user=7kpkBewAAAAJ&hl=en) (Zhejiang University, China)
+- ***Geometric MultiGrid:*** [Johannes Kraus](https://scholar.google.com/citations?user=ZaiMI8gAAAAJ&hl=en) (Universitat Duisburg-Essen, Germany), [Peter Ohm](https://scholar.google.com/citations?user=QiixYqMAAAAJ&hl=en) (RIKEN, Japan), [Yunrong Zhu](https://scholar.google.com/citations?user=dAtrxjQAAAAJ&hl=en) (Idaho State).
 
 ---
 

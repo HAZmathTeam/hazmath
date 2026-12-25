@@ -337,3 +337,84 @@ INT assemble_p1(scomplex* sc, dCSRmat* A, dCSRmat* M)
 }
 /****************************************************************************/
 /*END OF FILE*/
+/*************************************************************************/
+/*!
+ * \fn dCSRmat assemble_p1_stiffness(scomplex *sc)
+ *
+ * \brief The stiffness matrix of assemble_p1(), without the mass matrix.
+ *        The element matrices are added directly to the global matrix and are
+ *        not stored, so that much less memory is needed on fine meshes.
+ *
+ * \param sc      I: a simplicial complex (a mesh) with volumes, see sc_vols()
+ *
+ * \return the stiffness matrix, with sorted columns; the entries are added in
+ *         the order of the simplices, as in assemble_p1()
+ */
+dCSRmat assemble_p1_stiffness(scomplex* sc) {
+  const INT dim = sc->dim, dim1 = sc->dim + 1, nv = sc->nv, ns = sc->ns;
+  const INT* nodes = sc->nodes;
+  INT i, j, k, l, q, v, nnz = 0;
+  dCSRmat T, A;
+  // vertex -> simplices
+  INT* iv = calloc(nv + 2, sizeof(INT));
+  INT* jv = malloc(ns * dim1 * sizeof(INT));
+  for (k = 0; k < ns * dim1; k++) iv[nodes[k] + 2]++;
+  for (i = 0; i < nv; i++) iv[i + 2] += iv[i + 1];
+  for (k = 0; k < ns * dim1; k++) jv[iv[nodes[k] + 1]++] = k / dim1;
+  // pattern: the neighbors of every vertex; first their number
+  INT* mark = malloc(nv * sizeof(INT));
+  for (i = 0; i < nv; i++) mark[i] = -1;
+  for (i = 0; i < nv; i++)
+    for (q = iv[i]; q < iv[i + 1]; q++)
+      for (j = 0; j < dim1; j++) {
+        v = nodes[jv[q] * dim1 + j];
+        if (mark[v] != i) {
+          mark[v] = i;
+          nnz++;
+        }
+      }
+  T = dcsr_create(nv, nv, nnz);
+  for (i = 0; i < nv; i++) mark[i] = -1;
+  nnz = 0;
+  T.IA[0] = 0;
+  for (i = 0; i < nv; i++) {
+    for (q = iv[i]; q < iv[i + 1]; q++)
+      for (j = 0; j < dim1; j++) {
+        v = nodes[jv[q] * dim1 + j];
+        if (mark[v] != i) {
+          mark[v] = i;
+          T.JA[nnz++] = v;
+        }
+      }
+    T.IA[i + 1] = nnz;
+  }
+  free(mark);
+  free(jv);
+  free(iv);
+  // the pattern is symmetric: one transposition sorts the columns
+  dcsr_trans(&T, &A);
+  dcsr_free(&T);
+  for (k = 0; k < A.nnz; k++) A.val[k] = 0e0;
+  REAL* slocal = calloc(dim1 * dim1, sizeof(REAL));
+  REAL* grad = calloc(dim1 * dim, sizeof(REAL));
+  REAL* xs = calloc(dim * dim1, sizeof(REAL));
+  void* wrk = calloc(dim1 * dim1, sizeof(REAL));
+  for (i = 0; i < ns; i++) {
+    const INT* nd = nodes + i * dim1;
+    local_coords(dim, xs, &sc->nodes[i * dim1], sc->x);
+    grad_compute(dim, sc->factorial, xs, grad, wrk);
+    local_sm(slocal, grad, dim, sc->vols[i]);
+    for (j = 0; j < dim1; j++)
+      for (k = 0; k < dim1; k++)
+        for (l = A.IA[nd[j]]; l < A.IA[nd[j] + 1]; l++)
+          if (A.JA[l] == nd[k]) {
+            A.val[l] += slocal[j * dim1 + k];
+            break;
+          }
+  }
+  free(slocal);
+  free(grad);
+  free(xs);
+  free(wrk);
+  return A;
+}

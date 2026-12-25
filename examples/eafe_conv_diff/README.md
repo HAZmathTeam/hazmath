@@ -12,7 +12,8 @@ and solves it by GMRES preconditioned with
   (`src/solver/haz_kxz.c`, `PREC_KXZ`, default): heaviest-edge matching, an
   unmatched vertex joins the pair of its strongest neighbor, coarse matrices
   P^T A P, one forward pointwise Gauss-Seidel sweep in the Tarjan order
-  before and after the coarse correction, W-cycle; no parameters;
+  before and after the coarse corrections, W-cycle, sparse direct solver on
+  the coarsest level (at most 100 unknowns);
 - or the algebraic multilevel multigraph method of Bank and Smith
   (`src/solver/haz_multigraph.c`, `PREC_MULTIGRAPH`, written from the
   preprint https://ccom.ucsd.edu/~reb/reports/a88.pdf.gz; HAZmath contains
@@ -33,7 +34,48 @@ and solves it by GMRES preconditioned with
   methods for convection-diffusion problems without any constraint on coarse
   grids, Adv. Comput. Math. 20 (2004) 385-399, doi:10.1023/A:1027378015262.
 
-## Build and run
+## Run from Python
+
+Install the Python package `hazmath_py` (from `examples/eafe_conv_diff`; in a
+virtual environment leave out `--user --break-system-packages`), and
+matplotlib for the plots:
+
+    python3 -m pip install --user --break-system-packages ../../python/hazmath_py -C cmake.define.USE_SUITESPARSE=ON -C cmake.define.USE_LAPACK=ON
+    python3 -m pip install --user --break-system-packages matplotlib
+
+then run the example:
+
+    export OMP_NUM_THREADS=1
+    python3 run_conv_diff.py
+    python3 run_conv_diff.py --problem A D 4.1 4.4 --levels 6 7 8 9 10 --plot histories.png
+    python3 run_conv_diff.py --problem cube --levels 4 5 6
+
+The problems are `A B C D` (11-14 below), `4.1 4.2 4.3 4.4` (21-24), and the
+rotating flow, `square` (3) and `cube` (31). The iterations are those in the
+tables below; only for the cube they can differ by one or two, because
+`hazmath_py` moves the positive off-diagonal entries of the matrix, there of the
+size of the roundoff, to the diagonal before the setup of the multigrid method.
+
+## Pictures of the web page
+
+`make_figures.py` makes the three pictures of
+https://hazmathteam.github.io/hazmath/convection_diffusion/ and compares them,
+byte by byte, with the files in `docs/convection_diffusion`. The bytes depend on the
+versions of matplotlib and Pillow, so use a virtual environment with
+`requirements.txt` (from `examples/eafe_conv_diff`):
+
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python3 -m pip install -r requirements.txt
+    python3 -m pip install ../../python/hazmath_py -C cmake.define.USE_SUITESPARSE=ON -C cmake.define.USE_LAPACK=ON
+    export OMP_NUM_THREADS=1
+    python3 make_figures.py
+
+The pictures are in the folder `figures`, with the histories in text files. The
+cube on level 8 needs about 16 GB of memory; `--max-cube-level 7` leaves it out, and then
+`kxz_histories.gif` is different.
+
+## Build and run in C
 
 Build the HAZmath library (from `examples/eafe_conv_diff`):
 
@@ -92,7 +134,7 @@ meshes, h = 2^-J (problem 31: 2^-level); from `output/kxz.output`.
 | [KXZ2003] D | 13 / 22 | 15 / 29 | 16 / 32 | 18 / 36 | 19 / 43 |
 | [KXZ2004] 4.1 | | | 20 / 35 | 22 / 40 | 31 / 57 |
 | [KXZ2004] 4.2 | | | 9 / 12 | 14 / 16 | 20 / 27 |
-| [KXZ2004] 4.3 | | | 26 / 37 | 31 / 40 | 34 / 48 |
+| [KXZ2004] 4.3 | | | 26 / 36 | 31 / 40 | 34 / 48 |
 | [KXZ2004] 4.4 | | | 18 / 27 | 21 / 26 | 22 / 29 |
 
 | problem | level 4 | level 5 | level 6 | level 7 | level 8 |

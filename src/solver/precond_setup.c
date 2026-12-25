@@ -1069,3 +1069,44 @@ void free_precond_metric_rs_amg(precond *pc)
     }
     free(pc);
 }
+
+/**
+ * \brief Set up the multigrid preconditioner based on graph matching (Kim, Xu
+ *        and Zikatanov 2003, src/solver/haz_kxz.c) for A; free it with
+ *        free_precond_kxz
+ *
+ * The setup is for the M-matrix part of A (haz_kxz_mmatrix), which is A itself
+ * if A is an M-matrix. A is not changed and is not needed after the setup. The
+ * preconditioner is in general not symmetric: use it with GMRES.
+ *
+ * \return the preconditioner, or NULL if the setup fails (see haz_kxz_setup)
+ */
+precond* create_precond_kxz(dCSRmat *A, const SHORT prtlvl)
+{
+    REAL setup_start, setup_end;
+    get_time(&setup_start);
+
+    dCSRmat AM = haz_kxz_mmatrix(A);
+    void *mg = haz_kxz_setup(&AM, prtlvl); // copies AM
+    dcsr_free(&AM);
+    if (mg == NULL) return NULL;
+
+    precond *pc = (precond*)calloc(1, sizeof(precond));
+    pc->data = mg;
+    pc->fct = haz_kxz_precond;
+    get_time(&setup_end);
+    pc->setup_time = setup_end - setup_start;
+    if (prtlvl > PRINT_NONE) print_cputime("KXZ setup", pc->setup_time);
+    return pc;
+}
+
+/**
+ * \brief Free a whole preconditioner made by create_precond_kxz, the
+ * preconditioner itself included.
+ */
+void free_precond_kxz(precond *pc)
+{
+    if (pc == NULL) return;
+    haz_kxz_free(pc->data);
+    free(pc);
+}
