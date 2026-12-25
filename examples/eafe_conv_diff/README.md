@@ -60,14 +60,11 @@ size of the roundoff, to the diagonal before the setup of the multigrid method.
 
 `make_figures.py` makes the three pictures of
 https://hazmathteam.github.io/hazmath/convection_diffusion/ and compares them,
-byte by byte, with the files in `docs/convection_diffusion`. The bytes depend on the
-versions of matplotlib and Pillow, so use a virtual environment with
-`requirements.txt` (from `examples/eafe_conv_diff`):
+byte by byte, with the files in `docs/convection_diffusion`. They are exactly the
+same with matplotlib 3.6.3 and Pillow 10.2.0, the versions in Ubuntu 24.04; other
+versions draw the same pictures, but not with the same bytes. With `hazmath_py` and
+matplotlib installed as above:
 
-    python3 -m venv .venv
-    source .venv/bin/activate
-    python3 -m pip install -r requirements.txt
-    python3 -m pip install ../../python/hazmath_py -C cmake.define.USE_SUITESPARSE=ON -C cmake.define.USE_LAPACK=ON
     export OMP_NUM_THREADS=1
     python3 make_figures.py
 

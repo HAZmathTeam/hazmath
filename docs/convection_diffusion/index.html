@@ -235,19 +235,15 @@ problems are <code>A B C D</code> for <a href="#KXZ2003">[KXZ2003]</a>, <code>4.
 <a href="#KXZ2004">[KXZ2004]</a>, and <code>square</code> and <code>cube</code> for the rotating flow.
 With <code>--levels</code> \(J\) the mesh size is \(h=2^{-J}\). The script makes the mesh, assembles the
 matrix, and prints the number of iterations of GMRES and of the multigrid method alone.</p>
-<p>The pictures on this page are made by <code>make_figures.py</code>. To get exactly the same files, use a
-virtual environment with the versions of the Python packages in <code>requirements.txt</code>:</p>
+<p>The pictures on this page are made by <code>make_figures.py</code>:</p>
 <pre>
 cd $HAZMATH_HOME/examples/eafe_conv_diff
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r requirements.txt
-python3 -m pip install ../../python/hazmath_py -C cmake.define.USE_SUITESPARSE=ON -C cmake.define.USE_LAPACK=ON
 export OMP_NUM_THREADS=1
 python3 make_figures.py
 </pre>
 <p>The pictures are in the folder <code>figures</code>, and the script compares them, byte by byte, with the files of
-this page. The rotating flow on the unit cube on level 8 needs about 16 GB of memory; with
+this page. They are exactly the same with matplotlib 3.6.3 and Pillow 10.2.0, the versions in Ubuntu 24.04; other
+versions draw the same pictures, but not with the same bytes. The rotating flow on the unit cube on level 8 needs about 16 GB of memory; with
 <code>--max-cube-level 7</code> it is left out, and then the picture of the histories is different. Everything together
 takes about 12 minutes.</p>
 </section>

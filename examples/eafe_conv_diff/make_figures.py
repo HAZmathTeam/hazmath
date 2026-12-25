@@ -11,12 +11,11 @@ https://hazmathteam.github.io/hazmath/convection_diffusion/,
 and compares them, byte by byte, with the files of the web page in
 ../../docs/convection_diffusion.
 
-    python3 -m pip install -r requirements.txt
     python3 make_figures.py [--out figures] [--only coarsening ordering histories]
                             [--max-cube-level 7] [--draw-only]
 
-The files are the same only with the versions in requirements.txt: other versions of
-matplotlib and Pillow draw the same picture with other bytes. The histories
+The files are the same with matplotlib 3.6.3 and Pillow 10.2.0, the versions in Ubuntu
+24.04: other versions draw the same pictures with other bytes. The histories
 include the rotating flow on the unit cube with 2^8 intervals on every side (16,974,593
 vertices), which needs about 16 GB of memory; --max-cube-level 7 leaves it out, and
 then kxz_histories.gif is different from the one on the web page. The histories are also
